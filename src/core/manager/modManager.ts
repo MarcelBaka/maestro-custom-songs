@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { CustomSongsError } from "../errors";
 import { sha256Hex } from "../hash";
 import type { SongIndex, SongManifest } from "../types";
 import { validateIndex, validatePackageFiles } from "../validate";
 import { safeUnzip, unsafeEntryReason } from "../zip";
-import { compareSemver } from "./semver";
+import { withSongsLock } from "./lock";
+import { planUpdate, updateVariant, type Ownership } from "./plan";
 
 export const SONG_ID_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 const RECEIPT = ".install.json";
@@ -36,6 +37,16 @@ export interface InstalledSong {
   receipt?: InstallReceipt;
   valid: boolean;
   problems: string[];
+  /** SHA-256 the manifest requires for the audio file. */
+  audioSha256?: string;
+  /** "manual"/"uncertain" folders are shown but never modified (SPEC §5.3). */
+  ownership: Ownership;
+  ownershipReason?: string;
+}
+
+export interface InstallOptions {
+  /** Audio file picked by the user when the new release ships without audio (SPEC §5.4). */
+  audioPath?: string;
 }
 
 export interface IndexResult {
@@ -113,7 +124,17 @@ export class ModManager {
 
   // ------------------------------------------------------------------ recovery (§5.2)
 
+  /** Rolls back or finishes interrupted transactions. Takes the CustomSongs lock. */
   async recover(): Promise<RecoveryReport> {
+    return this.locked(() => this.recoverUnlocked());
+  }
+
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    return withSongsLock(this.opts.songsRoot, fn);
+  }
+
+  /** Must only run while holding the lock: it deletes staging folders, which belong to the lock holder. */
+  private async recoverUnlocked(): Promise<RecoveryReport> {
     const report: RecoveryReport = { rolledBack: [], committed: [], cleaned: [] };
     const txDir = this.dir(".tx");
     if (existsSync(txDir)) {
@@ -124,6 +145,15 @@ export class ModManager {
           j = JSON.parse(await readFile(journalPath, "utf8"));
         } catch {
           await rm(journalPath, { force: true });
+          continue;
+        }
+        // A damaged journal (null, wrong shape, unsafe id) must not abort recovery of the others.
+        const okJournal =
+          !!j && typeof j === "object" && typeof j.txId === "string" && /^[a-z0-9-]{1,64}$/.test(j.txId) &&
+          typeof j.id === "string" && SONG_ID_RE.test(j.id) && !j.id.includes("..") && (j.state === "prepared" || j.state === "swapping");
+        if (!okJournal) {
+          await rm(journalPath, { force: true });
+          report.cleaned.push(`.tx/${f}`);
           continue;
         }
         const staging = this.dir(".staging", j.txId);
@@ -216,10 +246,71 @@ export class ModManager {
 
   private async readReceipt(dir: string): Promise<InstallReceipt | undefined> {
     try {
-      return JSON.parse(await readFile(join(dir, RECEIPT), "utf8"));
+      const r = JSON.parse(await readFile(join(dir, RECEIPT), "utf8"));
+      return isReceipt(r) ? r : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Decides whether a folder in CustomSongs/ belongs to this app (SPEC §5.3): it must hold a well-formed
+   * .install.json whose id equals the folder name and the id in song.json (and whose version equals the manifest's).
+   * Read-only.
+   */
+  async ownership(id: string): Promise<{ kind: "absent" } | { kind: Ownership; reason?: string; receipt?: InstallReceipt }> {
+    const dir = this.songDir(id);
+    let st;
+    try {
+      st = await lstat(dir);
+    } catch {
+      return { kind: "absent" };
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) return { kind: "uncertain", reason: "not a regular folder" };
+    let raw: string;
+    try {
+      raw = await readFile(join(dir, RECEIPT), "utf8");
+    } catch {
+      return { kind: "manual", reason: "no .install.json — added outside this app" };
+    }
+    let receipt: unknown;
+    try {
+      receipt = JSON.parse(raw);
+    } catch {
+      return { kind: "uncertain", reason: ".install.json is not valid JSON" };
+    }
+    if (!isReceipt(receipt)) return { kind: "uncertain", reason: ".install.json is malformed" };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await readFile(join(dir, "song.json"), "utf8"));
+    } catch {
+      return { kind: "uncertain", reason: "song.json missing or unreadable" };
+    }
+    // Valid JSON is not enough: null, arrays and scalars would throw on property access below.
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { kind: "uncertain", reason: "song.json is not a JSON object" };
+    }
+    const manifest = parsed as { id?: unknown; version?: unknown };
+    if (receipt.id !== id || manifest.id !== id) {
+      return { kind: "uncertain", reason: `ids differ: folder ${id}, receipt ${receipt.id}, song.json ${String(manifest.id)}` };
+    }
+    if (receipt.version !== manifest.version) {
+      return { kind: "uncertain", reason: `version in song.json (${String(manifest.version)}) differs from receipt (${receipt.version}) — files changed outside this app` };
+    }
+    return { kind: "managed", receipt };
+  }
+
+  /** Throws E_INSTALL_CONFLICT unless the folder is absent (when allowed) or managed by this app. */
+  private async assertManaged(id: string, allowAbsent: boolean): Promise<"absent" | "managed"> {
+    const o = await this.ownership(id);
+    if (o.kind === "absent") {
+      if (allowAbsent) return "absent";
+      throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed`);
+    }
+    if (o.kind !== "managed") {
+      throw new CustomSongsError("E_INSTALL_CONFLICT", `${id} was not installed by this app and will not be modified (${o.reason})`, [], { id, ownership: o.kind, reason: o.reason });
+    }
+    return "managed";
   }
 
   private async readDirFiles(dir: string): Promise<Map<string, Uint8Array>> {
@@ -232,6 +323,7 @@ export class ModManager {
   }
 
   private async validateInstalledDir(dir: string): Promise<{ valid: boolean; manifest?: SongManifest; hasAudio: boolean; problems: string[] }> {
+    // Read-only: never repairs or deletes anything.
     if (!existsSync(dir)) return { valid: false, hasAudio: false, problems: ["missing folder"] };
     const v = validatePackageFiles(await this.readDirFiles(dir), sha256Hex);
     return {
@@ -242,6 +334,7 @@ export class ModManager {
     };
   }
 
+  /** Read-only listing: no recovery, no writes, so it cannot disturb a running install. */
   async listInstalled(): Promise<InstalledSong[]> {
     if (!existsSync(this.opts.songsRoot)) return [];
     const out: InstalledSong[] = [];
@@ -250,7 +343,11 @@ export class ModManager {
       const dir = join(this.opts.songsRoot, e.name);
       const v = await this.validateInstalledDir(dir);
       const receipt = await this.readReceipt(dir);
+      const own = SONG_ID_RE.test(e.name) ? await this.ownership(e.name) : { kind: "uncertain" as const, reason: "folder name is not a valid song id" };
       out.push({
+        ownership: own.kind === "absent" ? "uncertain" : own.kind,
+        ownershipReason: "reason" in own ? own.reason : undefined,
+        audioSha256: v.manifest?.audio.sha256,
         id: e.name,
         version: v.manifest?.version ?? receipt?.version ?? "?",
         title: v.manifest?.title ?? e.name,
@@ -264,12 +361,11 @@ export class ModManager {
     return out;
   }
 
-  async checkUpdates(index: SongIndex): Promise<Array<{ id: string; installed: string; available: string }>> {
-    const installed = await this.listInstalled();
-    const res: Array<{ id: string; installed: string; available: string }> = [];
-    for (const s of installed) {
-      const entry = index.songs.find((x) => x.id === s.id);
-      if (entry && s.version !== "?" && compareSemver(entry.version, s.version) > 0) res.push({ id: s.id, installed: s.version, available: entry.version });
+  async checkUpdates(index: SongIndex): Promise<Array<{ id: string; installed: string; available: string; audioRequired: boolean }>> {
+    const res: Array<{ id: string; installed: string; available: string; audioRequired: boolean }> = [];
+    for (const s of await this.listInstalled()) {
+      const plan = planUpdate(index.songs.find((x) => x.id === s.id), s);
+      if (plan) res.push({ id: s.id, installed: s.version, available: plan.version, audioRequired: plan.audioRequired });
     }
     return res;
   }
@@ -294,41 +390,43 @@ export class ModManager {
     return bytes;
   }
 
-  async installFromIndex(index: SongIndex, id: string, variant: "full" | "noaudio" = "full"): Promise<InstallReceipt> {
+  async installFromIndex(index: SongIndex, id: string, variant: "full" | "noaudio" = "full", opts: InstallOptions = {}): Promise<InstallReceipt> {
     const entry = index.songs.find((s) => s.id === id);
     if (!entry) throw new CustomSongsError("E_NOT_INSTALLED", `song ${id} not in index`);
+    await this.assertManaged(id, true); // fail fast, before downloading; re-checked under the lock
     const pkg = entry.packages.find((p) => p.variant === variant) ?? entry.packages[0]!;
     const bytes = await this.download(pkg.url, pkg.sizeBytes);
     // SHA-256 of the archive is verified BEFORE anything is decompressed.
     const sha = sha256Hex(bytes);
     if (sha !== pkg.sha256) throw new CustomSongsError("E_HASH_MISMATCH", `SHA-256 mismatch for ${pkg.url}: got ${sha}, index says ${pkg.sha256}`);
-    return this.installPackageBytes(bytes, { kind: "index", url: pkg.url, variant: pkg.variant }, { expectId: id, expectVersion: entry.version, expectAudioSha: entry.audioSha256 });
+    return this.installPackageBytes(bytes, { kind: "index", url: pkg.url, variant: pkg.variant }, { expectId: id, expectVersion: entry.version, expectAudioSha: entry.audioSha256 }, opts);
   }
 
-  async installFromZipFile(path: string): Promise<InstallReceipt> {
+  async installFromZipFile(path: string, opts: InstallOptions = {}): Promise<InstallReceipt> {
     const st = await stat(path);
     if (st.size > MAX_DOWNLOAD) throw new CustomSongsError("E_TOO_LARGE", "package too large");
     const bytes = new Uint8Array(await readFile(path));
-    return this.installPackageBytes(bytes, { kind: "zip", file: path });
+    return this.installPackageBytes(bytes, { kind: "zip", file: path }, {}, opts);
   }
 
-  async update(index: SongIndex, id: string): Promise<InstallReceipt | undefined> {
+  /**
+   * Updates a managed song to the index version. When the new release ships without audio and the installed
+   * audio does not match it, rejects with E_AUDIO_REQUIRED (nothing changes) unless `opts.audioPath` is given.
+   */
+  async update(index: SongIndex, id: string, opts: InstallOptions = {}): Promise<InstallReceipt | undefined> {
+    await this.assertManaged(id, false);
     const installed = (await this.listInstalled()).find((s) => s.id === id);
-    if (!installed) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed`);
     const entry = index.songs.find((s) => s.id === id);
-    if (!entry || compareSemver(entry.version, installed.version) <= 0) return undefined;
-    // keep the user's audio if they installed the no-audio variant and filled it in: prefer full package when available
-    const variant = entry.packages.some((p) => p.variant === "full") ? "full" : "noaudio";
-    const receipt = await this.installFromIndex(index, id, variant);
-    return receipt;
+    if (!installed || !planUpdate(entry, installed)) return undefined;
+    return this.installFromIndex(index, id, updateVariant(entry!), opts);
   }
 
   private async installPackageBytes(
     bytes: Uint8Array,
     source: InstallReceipt["source"],
-    expect: { expectId?: string; expectVersion?: string; expectAudioSha?: string } = {},
+    expect: { expectId?: string; expectVersion?: string; expectAudioSha?: string },
+    opts: InstallOptions,
   ): Promise<InstallReceipt> {
-    await this.recover();
     const files = safeUnzip(bytes); // §5.1 checks happen before decompression
     const v = validatePackageFiles(files, sha256Hex);
     if (!v.ok || !v.parsed) throw new CustomSongsError("E_VALIDATION", "package failed validation", v.issues);
@@ -337,41 +435,76 @@ export class ModManager {
     if (expect.expectVersion && m.version !== expect.expectVersion) throw new CustomSongsError("E_VALIDATION", `package version ${m.version} does not match index ${expect.expectVersion}`);
     if (expect.expectAudioSha && m.audio.sha256 !== expect.expectAudioSha) throw new CustomSongsError("E_VALIDATION", "audio hash differs from index");
 
-    const txId = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
-    const staging = this.dir(".staging", txId);
-    await mkdir(staging, { recursive: true });
-    for (const [name, data] of files) {
-      const target = resolve(staging, name);
-      if (relative(staging, target) !== name) throw new CustomSongsError("E_UNSAFE_PATH", `entry escapes staging: ${name}`);
-      await writeFile(target, data, { flag: "wx" });
-    }
-
-    // Audio of a no-audio package can be carried over from the installed version when hashes match.
-    let hasAudio = v.parsed.hasAudio;
-    if (!hasAudio) {
-      const current = this.songDir(m.id);
-      const old = join(current, m.audio.file);
-      if (existsSync(old)) {
-        const oldBytes = new Uint8Array(await readFile(old));
-        if (sha256Hex(oldBytes) === m.audio.sha256) {
-          await writeFile(join(staging, m.audio.file), oldBytes);
-          hasAudio = true;
-        }
+    let picked: Uint8Array | undefined;
+    if (opts.audioPath && !v.parsed.hasAudio) {
+      picked = new Uint8Array(await readFile(opts.audioPath));
+      const got = sha256Hex(picked);
+      if (got !== m.audio.sha256) {
+        throw new CustomSongsError("E_AUDIO_HASH", `the chosen audio does not match version ${m.version} (SHA-256 ${got.slice(0, 12)}…, expected ${m.audio.sha256.slice(0, 12)}…)`, [], { expectedSha256: m.audio.sha256 });
       }
     }
 
-    const receipt: InstallReceipt = {
-      txId,
-      id: m.id,
-      version: m.version,
-      source,
-      packageSha256: sha256Hex(bytes),
-      hasAudio,
-      installedAt: new Date(this.now()).toISOString(),
-    };
-    await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
-    await this.commit(m.id, txId);
-    return receipt;
+    // Ownership check, staging and commit run under one lock (SPEC §5.3).
+    return this.locked(async () => {
+      await this.recoverUnlocked();
+      const state = await this.assertManaged(m.id, true);
+      const target = this.songDir(m.id);
+
+      // Audio for a package that ships without it (SPEC §5.4).
+      let audio = v.parsed!.hasAudio ? files.get(m.audio.file) : picked;
+      let previousPlayable = false;
+      if (!audio && state === "managed") {
+        const old = await this.validateInstalledDir(target);
+        previousPlayable = old.valid && old.hasAudio;
+        if (old.manifest && old.hasAudio) {
+          const oldFile = join(target, old.manifest.audio.file); // path from the OLD manifest
+          const oldBytes = new Uint8Array(await readFile(oldFile));
+          if (sha256Hex(oldBytes) === m.audio.sha256) audio = oldBytes; // carried over, renamed if needed
+        }
+        if (!audio && previousPlayable) {
+          throw new CustomSongsError(
+            "E_AUDIO_REQUIRED",
+            `version ${m.version} of ${m.id} ships without audio and needs a different audio file; pick it to update (the installed version is unchanged)`,
+            [],
+            { id: m.id, version: m.version, expectedSha256: m.audio.sha256, file: m.audio.file },
+          );
+        }
+      }
+
+      const txId = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+      const staging = this.dir(".staging", txId);
+      let committing = false;
+      try {
+        await mkdir(staging, { recursive: true });
+        for (const [name, data] of files) {
+          const dest = resolve(staging, name);
+          if (relative(staging, dest) !== name) throw new CustomSongsError("E_UNSAFE_PATH", `entry escapes staging: ${name}`);
+          await writeFile(dest, data, { flag: "wx" });
+        }
+        if (audio && !files.has(m.audio.file)) await writeFile(join(staging, m.audio.file), audio, { flag: "wx" });
+
+        const receipt: InstallReceipt = {
+          txId,
+          id: m.id,
+          version: m.version,
+          source,
+          packageSha256: sha256Hex(bytes),
+          hasAudio: !!audio,
+          installedAt: new Date(this.now()).toISOString(),
+        };
+        await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
+
+        // Swap only a complete package: whatever replaces a playable song must be playable too.
+        const staged = validatePackageFiles(await this.readDirFiles(staging), sha256Hex, { requireAudio: previousPlayable || !!audio });
+        if (!staged.ok) throw new CustomSongsError("E_VALIDATION", "staged package is incomplete", staged.issues);
+
+        committing = true;
+        await this.commit(m.id, txId);
+        return receipt;
+      } finally {
+        if (!committing) await rm(staging, { recursive: true, force: true });
+      }
+    });
   }
 
   /** Swaps .staging/<tx> into <id> using the journal protocol of SPEC §5.2. */
@@ -398,43 +531,72 @@ export class ModManager {
   // ------------------------------------------------------------------ fill audio / remove
 
   async fillAudio(id: string, audioPath: string): Promise<InstallReceipt> {
-    await this.recover();
-    const dir = this.songDir(id);
-    const v = await this.validateInstalledDir(dir);
-    if (!v.valid || !v.manifest) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed or invalid`);
+    await this.assertManaged(id, false);
     const audio = new Uint8Array(await readFile(audioPath));
-    const sha = sha256Hex(audio);
-    if (sha !== v.manifest.audio.sha256) {
-      throw new CustomSongsError("E_AUDIO_HASH", `this audio file does not match the song (SHA-256 ${sha.slice(0, 12)}…, expected ${v.manifest.audio.sha256.slice(0, 12)}…)`);
-    }
-    const txId = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
-    const staging = this.dir(".staging", txId);
-    await mkdir(staging, { recursive: true });
-    for (const [name, data] of await this.readDirFiles(dir)) await writeFile(join(staging, name), data);
-    await writeFile(join(staging, v.manifest.audio.file), audio);
-    const old = await this.readReceipt(dir);
-    const receipt: InstallReceipt = {
-      txId,
-      id,
-      version: v.manifest.version,
-      source: { kind: "audio-fill", file: audioPath },
-      packageSha256: old?.packageSha256 ?? "",
-      hasAudio: true,
-      installedAt: new Date(this.now()).toISOString(),
-    };
-    await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
-    await this.commit(id, txId);
-    return receipt;
+    return this.locked(async () => {
+      await this.recoverUnlocked();
+      await this.assertManaged(id, false);
+      const dir = this.songDir(id);
+      const v = await this.validateInstalledDir(dir);
+      if (!v.valid || !v.manifest) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed or invalid`);
+      const sha = sha256Hex(audio);
+      if (sha !== v.manifest.audio.sha256) {
+        throw new CustomSongsError("E_AUDIO_HASH", `this audio file does not match the song (SHA-256 ${sha.slice(0, 12)}…, expected ${v.manifest.audio.sha256.slice(0, 12)}…)`);
+      }
+      const txId = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+      const staging = this.dir(".staging", txId);
+      let committing = false;
+      try {
+        await mkdir(staging, { recursive: true });
+        for (const [name, data] of await this.readDirFiles(dir)) await writeFile(join(staging, name), data);
+        await writeFile(join(staging, v.manifest.audio.file), audio);
+        const old = await this.readReceipt(dir);
+        const receipt: InstallReceipt = {
+          txId,
+          id,
+          version: v.manifest.version,
+          source: { kind: "audio-fill", file: audioPath },
+          packageSha256: old?.packageSha256 ?? "",
+          hasAudio: true,
+          installedAt: new Date(this.now()).toISOString(),
+        };
+        await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
+        committing = true;
+        await this.commit(id, txId);
+        return receipt;
+      } finally {
+        if (!committing) await rm(staging, { recursive: true, force: true });
+      }
+    });
   }
 
   async remove(id: string): Promise<void> {
-    await this.recover();
-    const dir = this.songDir(id);
-    if (!existsSync(dir)) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed`);
-    const trash = this.dir(".trash");
-    await mkdir(trash, { recursive: true });
-    const t = join(trash, `${id}-${randomBytes(4).toString("hex")}`);
-    await rename(dir, t); // atomic disappearance for the game
-    await rm(t, { recursive: true, force: true });
+    await this.locked(async () => {
+      await this.recoverUnlocked();
+      await this.assertManaged(id, false);
+      const dir = this.songDir(id);
+      const trash = this.dir(".trash");
+      await mkdir(trash, { recursive: true });
+      const t = join(trash, `${id}-${randomBytes(4).toString("hex")}`);
+      await rename(dir, t); // atomic disappearance for the game
+      await rm(t, { recursive: true, force: true });
+    });
   }
+}
+
+function isReceipt(r: unknown): r is InstallReceipt {
+  if (!r || typeof r !== "object") return false;
+  const o = r as Record<string, unknown>;
+  const src = o.source as Record<string, unknown> | undefined;
+  return (
+    typeof o.txId === "string" &&
+    o.txId.length > 0 &&
+    typeof o.id === "string" &&
+    typeof o.version === "string" &&
+    typeof o.hasAudio === "boolean" &&
+    typeof o.installedAt === "string" &&
+    typeof o.packageSha256 === "string" &&
+    !!src &&
+    (src.kind === "index" || src.kind === "zip" || src.kind === "audio-fill")
+  );
 }

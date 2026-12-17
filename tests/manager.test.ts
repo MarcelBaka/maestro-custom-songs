@@ -132,7 +132,7 @@ describe("install, update, fill audio, remove (D6)", () => {
     const m = manager();
     await m.installFromIndex(setIndex([v1.entry]), "alpha.song");
     const idx2 = setIndex([publish("alpha.song", "1.1.0").entry]);
-    expect(await m.checkUpdates(idx2)).toEqual([{ id: "alpha.song", installed: "1.0.0", available: "1.1.0" }]);
+    expect(await m.checkUpdates(idx2)).toEqual([{ id: "alpha.song", installed: "1.0.0", available: "1.1.0", audioRequired: false }]);
     expect((await m.update(idx2, "alpha.song"))?.version).toBe("1.1.0");
     expect(installedVersion("alpha.song")).toBe("1.1.0");
     expect(await m.update(idx2, "alpha.song")).toBeUndefined();
