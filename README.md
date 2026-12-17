@@ -7,7 +7,8 @@ Edytor beatmap, menedżer modów i runtime referencyjny dla własnych utworów d
 Badany build Maestro (Steam app 2701700, build **27226664**) działa na **Unreal Engine 4.27** (PCVR, OpenXR/OpenVR) — szczegóły w [unity-plugin/docs/game-builds.md](unity-plugin/docs/game-builds.md).
 
 - **Unity jest środowiskiem testowym**, nie celem integracji: scena referencyjna sprawdza, że paczki z `CustomSongs/` ładują się i grają względem zegara DSP.
-- Utwory **nie pojawiają się jeszcze w grze**. Działający adapter Unreal to osobny kamień milowy (SPEC §7, M-UE), zablokowany do czasu potwierdzenia ścieżki modowania i kontraktu gry w goglach Windows PCVR. Do tego czasu aktywny jest wyłącznie `NullGameAdapter`; żadnych patchy.
+- Utwory **nie pojawiają się jeszcze w grze**. Działający adapter Unreal to osobny kamień milowy (SPEC §7, M-UE). Istnieje udokumentowana ścieżka PAK dla poprzedniego buildu Maestro; zgodność z 27226664 wymaga weryfikacji. Preferujemy analizę i generator PAK, a UE4SS tylko w razie potrzeby. Do czasu potwierdzenia aktywny jest wyłącznie `NullGameAdapter`; żadnych patchy.
+- **Następne zadanie dla Claude Code: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md)** — źródła, analiza buildu, adapter beatmap, PAK, test PCVR i integracja z menedżerem. Zacznij od etapu A.
 - Odwzorowanie torów/nut na gesty dyrygenckie zostanie ustalone dopiero po potwierdzeniu kontraktu gry. Formaty `song.json`, `*.beatmap.json`, `index.json` i projekty `.mcsproj` pozostają kompatybilne.
 
 ## Zasady menedżera
