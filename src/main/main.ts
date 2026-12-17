@@ -53,7 +53,7 @@ function manager(): ModManager {
 // ------------------------------------------------------------------ helpers
 
 function fail(e: unknown): Result<never> {
-  if (e instanceof CustomSongsError) return { ok: false, error: e.message, code: e.code, issues: e.issues };
+  if (e instanceof CustomSongsError) return { ok: false, error: e.message, code: e.code, issues: e.issues, details: e.details };
   return { ok: false, error: (e as Error).message ?? String(e) };
 }
 
@@ -156,13 +156,9 @@ ipcMain.handle("settings:chooseSongsRoot", () =>
   }),
 );
 ipcMain.handle("mods:index", (_e, force: boolean) => guard(() => manager().getIndex({ forceRefresh: force })));
-ipcMain.handle("mods:installed", () =>
-  guard(async () => {
-    const m = manager();
-    await m.recover();
-    return m.listInstalled();
-  }),
-);
+// Read-only: recovery runs at startup and inside each install under the CustomSongs lock (SPEC §5.3),
+// so refreshing the list can never delete the staging folder of an install in progress.
+ipcMain.handle("mods:installed", () => guard(() => manager().listInstalled()));
 ipcMain.handle("mods:install", (_e, id: string, variant: "full" | "noaudio") =>
   guard(async () => {
     const m = manager();
@@ -177,11 +173,17 @@ ipcMain.handle("mods:installZip", () =>
     return manager().installFromZipFile(r.filePaths[0]);
   }),
 );
-ipcMain.handle("mods:update", (_e, id: string) =>
+ipcMain.handle("mods:update", (_e, id: string, pickAudio: boolean) =>
   guard(async () => {
+    let audioPath: string | undefined;
+    if (pickAudio) {
+      const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER], title: `Wskaż audio do aktualizacji ${id}` });
+      if (r.canceled || !r.filePaths[0]) return null; // cancelled: the installed version stays as it is
+      audioPath = r.filePaths[0];
+    }
     const m = manager();
     const { index } = await m.getIndex({ forceRefresh: true });
-    return (await m.update(index, id)) ?? null;
+    return (await m.update(index, id, { audioPath })) ?? null;
   }),
 );
 ipcMain.handle("mods:fillAudio", (_e, id: string) =>
@@ -266,5 +268,13 @@ function createWindow() {
   }, 30000);
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  // finish or roll back transactions interrupted by a crash, under the CustomSongs lock
+  try {
+    await manager().recover();
+  } catch (e) {
+    console.error("recovery failed", e);
+  }
+  createWindow();
+});
 app.on("window-all-closed", () => app.quit());
