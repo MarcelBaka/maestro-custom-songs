@@ -20,11 +20,26 @@ export interface ValidationResult {
   issues: ValidationIssue[];
 }
 
+export type ManagerErrorCode =
+  | ErrorCode
+  | "E_HASH_MISMATCH"
+  | "E_NETWORK"
+  | "E_NOT_INSTALLED"
+  | "E_INSECURE_URL"
+  | "E_TOO_LARGE"
+  | "E_VALIDATION"
+  /** The target folder was not installed by this app (no or untrustworthy .install.json). */
+  | "E_INSTALL_CONFLICT"
+  /** The new release ships without audio and the installed audio does not match it: the user must pick a file. */
+  | "E_AUDIO_REQUIRED"
+  | "E_LOCKED";
+
 export class CustomSongsError extends Error {
   constructor(
-    public readonly code: ErrorCode | "E_HASH_MISMATCH" | "E_NETWORK" | "E_NOT_INSTALLED" | "E_INSECURE_URL" | "E_TOO_LARGE" | "E_VALIDATION",
+    public readonly code: ManagerErrorCode,
     message: string,
     public readonly issues: ValidationIssue[] = [],
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "CustomSongsError";

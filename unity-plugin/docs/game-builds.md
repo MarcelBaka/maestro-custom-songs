@@ -34,7 +34,7 @@ Moduły niezależne od integracji działają i są przetestowane: kontrakty, edy
 
 ## Czego brakuje do zamknięcia etapu 5
 
-Etap pozostaje **zablokowany**. Do zamknięcia potrzebny jest jeden z dwóch warunków:
+Etap pozostaje **zablokowany** i jest prowadzony jako kamień milowy **M-UE** (adapter Unreal) w SPEC.md §7; Unity pozostaje środowiskiem testowym. Test w grze nie został wykonany (2026-12-17): w tej sesji nie było zgody na zewnętrzne narzędzie modujące ani możliwości przejścia testu w goglach. Do zamknięcia potrzebny jest jeden z dwóch warunków:
 
 1. **Decyzja o zmianie celu integracji na Unreal (zalecane).** Trzeba zaktualizować §7 SPEC.md. Realna ścieżka to [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) (wstrzykiwanie przez proxy DLL, dostęp przez refleksję UObject, mody Lua/C++). Wtedy należy:
    - sprawdzić, czy UE4SS obsługuje ten build 4.27 (wymaga uruchomienia gry z UE4SS i wygenerowania dumpu — **potrzebny zestaw Windows PCVR**, bo gra startuje w VR);

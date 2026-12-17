@@ -8,7 +8,7 @@ export interface AudioFilePayload {
   bytes: ArrayBuffer;
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string; code?: string; issues?: ValidationIssue[] };
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; code?: string; issues?: ValidationIssue[]; details?: Record<string, unknown> };
 
 export interface Settings {
   songsRoot: string;
@@ -30,7 +30,8 @@ export interface McsApi {
   modsInstalled(): Promise<Result<InstalledSong[]>>;
   modsInstall(id: string, variant: "full" | "noaudio"): Promise<Result<InstallReceipt>>;
   modsInstallZip(): Promise<Result<InstallReceipt | null>>;
-  modsUpdate(id: string): Promise<Result<InstallReceipt | null>>;
+  /** pickAudio: ask for the audio file the new release needs (null result = cancelled, nothing changed). */
+  modsUpdate(id: string, pickAudio: boolean): Promise<Result<InstallReceipt | null>>;
   modsFillAudio(id: string): Promise<Result<InstallReceipt | null>>;
   modsRemove(id: string): Promise<Result<true>>;
 

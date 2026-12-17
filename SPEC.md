@@ -1,6 +1,7 @@
 # Maestro Custom Songs — specyfikacja
 
-Status: wersja robocza 1.0 (2026-12-17). Odtworzona z polecenia zadania, bo repozytorium nie miało wcześniej SPEC.md.
+Status: wersja robocza 1.1 (2026-12-17). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
+(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27.
 Każda decyzja dopisana tutaj, a niezawarta w poleceniu, jest oznaczona **[decyzja]**.
 
 ## 1. Cel
@@ -9,8 +10,10 @@ Narzędzia do tworzenia, dystrybucji i odtwarzania własnych utworów (custom so
 
 1. **Edytor beatmap** (Electron, TypeScript) — import audio, edycja nut, eksport paczki ZIP.
 2. **Menedżer modów** (ta sama aplikacja, zakładka „Mody”) — indeks na GitHubie, instalacja, aktualizacja, usuwanie.
-3. **Runtime** (C#, Unity) — odczyt `CustomSongs/` i odtwarzanie mapy względem zegara DSP.
-4. **Integracja z grą** — adapter wpinający runtime w grę; domyślnie `NullGameAdapter`.
+3. **Runtime referencyjny** (C#, Unity) — **środowisko testowe**, nie część gry: odczyt `CustomSongs/` i odtwarzanie mapy względem zegara DSP, żeby sprawdzać paczki niezależnie od gry.
+4. **Integracja z grą** — osobny kamień milowy (§7). Badany build Maestro (Steam 27226664) działa na **Unreal Engine 4.27**, więc integracja wymaga adaptera Unreal; do tego czasu obowiązuje `NullGameAdapter`.
+
+Kontrakty (§2) są niezależne od silnika: projekty `.mcsproj` i paczki oparte na `song.json`, `*.beatmap.json` i `index.json` (`formatVersion: 1`) pozostają ważne bez zmian, także po dodaniu adaptera Unreal.
 
 ## 2. Kontrakty danych
 
@@ -59,6 +62,7 @@ Kody błędów: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURA
 - Aktualizacja: porównanie semver z indeksem i instalacja nowszej wersji w transakcji.
 - Uzupełnianie audio: dla paczki bez audio użytkownik wskazuje plik; SHA-256 musi równać się `audio.sha256`.
 - Usuwanie utworu.
+- Menedżer zmienia wyłącznie katalogi, które sam zainstalował (§5.3); aktualizacja nie może zostawić utworu bez działającego audio (§5.4).
 - Adresy `http://` dozwolone tylko dla hostów loopback (serwer testowy); poza tym wyłącznie `https://`.
 
 ### 5.1 Zabezpieczenia ścieżek
@@ -73,25 +77,61 @@ Układ: `CustomSongs/<id>/`, `CustomSongs/.staging/<tx>/`, `CustomSongs/.backup/
 2. `swapping` (dziennik zapisany przed jakąkolwiek zmianą nazwy): `<id>` → `.backup/<tx>`, następnie `.staging/<tx>` → `<id>`.
 3. `committed`: usunięcie `.backup/<tx>` i dziennika.
 
-Odzyskiwanie przy starcie menedżera i przed każdą operacją:
+Odzyskiwanie przy starcie menedżera i na początku każdej operacji zapisu — zawsze pod blokadą z §5.3 (nigdy podczas odświeżania listy):
 - `prepared` → usuń staging i dziennik;
 - `swapping`, gdy `<id>` istnieje, jest poprawny i jego paragon ma ten `txId` → zatwierdź (usuń backup);
 - `swapping` w pozostałych przypadkach → usuń niepełny `<id>` i przywróć `.backup/<tx>` → `<id>`.
 
 Runtime pomija katalogi zaczynające się od kropki.
 
-## 6. Runtime Unity (Etap 4)
+### 5.3 Własność katalogów i blokada
+
+Katalog `CustomSongs/<id>/` jest **zarządzany** przez aplikację tylko wtedy, gdy zawiera poprawny `.install.json` (wszystkie pola paragonu) oraz identyfikator z paragonu, identyfikator z `song.json` i nazwa katalogu są równe, a wersja z paragonu równa się wersji z `song.json` **[decyzja: zmiana wersji poza aplikacją też oznacza ręczną ingerencję]**. Pozostałe katalogi to:
+
+- **ręczne** — brak `.install.json` (utwór skopiowany przez użytkownika);
+- **niepewne** — paragon uszkodzony, niekompletny albo niezgodny z manifestem lub katalogiem; `song.json` nie jest obiektem JSON (np. `null`); katalog jest dowiązaniem albo nie jest katalogiem. Uszkodzony utwór nigdy nie blokuje wczytania listy.
+
+Instalacja z ZIP i z indeksu, aktualizacja, uzupełnianie audio i usuwanie odmawiają kodem `E_INSTALL_CONFLICT` dla katalogu ręcznego lub niepewnego i nie zmieniają w nim żadnego bajtu. Instalacja z indeksu sprawdza własność także przed pobraniem. UI pokazuje taki utwór ze statusem „Dodany ręcznie” i bez akcji zarządzania; nie jest proponowany do aktualizacji.
+
+Sprawdzenie własności, odzyskiwanie, staging i zatwierdzenie wykonują się pod **jedną blokadą** katalogu `CustomSongs`: kolejka w procesie oraz plik `CustomSongs/.lock` (`pid`, token, czas) między procesami. Protokół pliku:
+
+- `.lock` powstaje atomowo z kompletną treścią (zapis do prywatnego pliku tymczasowego, potem hard link; `EEXIST` = zajęte). Na systemach plików bez hard linków — wyłączne utworzenie pliku.
+- Blokada jest przeterminowana, gdy jej proces nie żyje albo jest starsza niż 10 min. Blokada nieczytelna (w trakcie tworzenia lub uszkodzona) **nigdy** nie jest uznawana za porzuconą na podstawie treści — dopiero gdy plik jest starszy niż 10 min.
+- Każde usunięcie `.lock` (przejęcie przeterminowanej i zwolnienie własnej) odbywa się pod krótką blokadą przejęcia `.lock.takeover`, po ponownym odczycie i porównaniu tokenu. Dwa procesy nie mogą więc obu uznać tej samej blokady za martwą i skasować sobie nawzajem nowych. Blokada przejęcia starsza niż 30 s należy do procesu, który padł, i jest usuwana.
+- Po 30 s oczekiwania operacja kończy się `E_LOCKED`. Odświeżanie listy jest wyłącznie odczytem: nie uruchamia odzyskiwania i niczego nie zapisuje, więc nie usunie stagingu trwającej instalacji.
+
+### 5.4 Audio przy instalacji i aktualizacji
+
+Gdy instalowana paczka nie zawiera audio:
+
+1. **Świeża instalacja** (brak katalogu) — instalacja przebiega, utwór ma stan „Wymaga audio” i akcję „Uzupełnij audio”.
+2. **Podmiana zarządzanego katalogu** — ścieżka bieżącego audio jest brana z **poprzedniego** `song.json`. Jeśli SHA-256 tego pliku równa się `audio.sha256` nowej wersji, plik jest kopiowany do stagingu pod nazwą z **nowego** manifestu.
+3. Jeśli sumy się różnią albo pliku brakuje, a poprzednia wersja była grywalna (poprawna i z audio), operacja kończy się `E_AUDIO_REQUIRED` (szczegóły: oczekiwany SHA-256 i nazwa pliku) **przed** utworzeniem stagingu; poprzednia wersja zostaje bez zmian. UI pokazuje akcję „Wskaż audio do aktualizacji”; wskazany plik jest weryfikowany SHA-256 przed blokadą (`E_AUDIO_HASH` przy niezgodności), a anulowanie dialogu niczego nie zmienia.
+4. Jeśli poprzednia wersja nie miała audio, aktualizacja do innej wersji bez audio jest dozwolona (nic grywalnego nie ginie).
+
+Przed zatwierdzeniem cała zawartość stagingu jest walidowana regułami S1–S5; jeśli zastępuje grywalny utwór, audio jest wymagane. Podmiana jest zatwierdzana dopiero dla kompletnej paczki.
+
+## 6. Runtime referencyjny Unity — środowisko testowe (Etap 4)
+
+Unity służy do sprawdzania paczek i timingu poza grą; nie jest środowiskiem docelowym Maestro.
 
 - Biblioteka `Maestro.CustomSongs` (C#, netstandard2.1, bez zależności zewnętrznych) jest współdzielona przez testy `dotnet test` i pakiet Unity.
 - Skan `CustomSongs/`: walidacja tymi samymi regułami co TS; utwory niepoprawne lub bez audio są raportowane, a nie ładowane.
 - Audio ładowane przez `UnityWebRequestMultimedia.GetAudioClip` z poprawnie zakodowanym URI `file://` (spacje, polskie znaki).
 - Odtwarzanie: `AudioSource.PlayScheduled(dspStart)`; pozycja = `AudioSettings.dspTime - dspStart`; nuty zgłaszane przez `NoteScheduler` na podstawie tej pozycji.
 
-## 7. Integracja z grą (Etap 5)
+## 7. Integracja z grą (Etap 5) — osobny kamień milowy
 
-- Interfejs `IGameAdapter`; domyślny `NullGameAdapter` nic nie modyfikuje.
-- Patche Harmony mogą być aktywne tylko dla kompilacji wpisanej do rejestru zweryfikowanych buildów (SHA-256 pliku wykonywalnego + backend + wersja loadera + potwierdzone sygnatury). Pusty rejestr = brak patchy.
-- Wyniki rozpoznania gry: `unity-plugin/docs/game-builds.md`.
+Stan rozpoznania (szczegóły i dowody: `unity-plugin/docs/game-builds.md`): build Steam **27226664** (app 2701700) to **Unreal Engine 4.27**, monolityczny `Maestro-Win64-Shipping.exe`, PCVR przez OpenXR/OpenVR. Nie ma w nim Mono/IL2CPP ani loadera Unity, więc Harmony nie ma się w co wpiąć.
+
+- Interfejs `IGameAdapter`; domyślny i jedyny aktywny adapter to `NullGameAdapter` — niczego w grze nie modyfikuje.
+- Rejestr zweryfikowanych buildów (`GameBuildRegistry`) jest pusty; patch może być aktywny wyłącznie dla wpisu z SHA-256 pliku wykonywalnego, silnikiem, loaderem z wersją i potwierdzonymi sygnaturami. Dla Unreal `GameAdapterFactory` zawsze zwraca `NullGameAdapter`.
+- **Kamień milowy M-UE: adapter Unreal** (otwarty, zablokowany):
+  1. potwierdzić ścieżkę modowania na tym buildzie (kandydat: UE4SS) i zapisać ją w `game-builds.md`;
+  2. ustalić kontrakt gry — jak gra reprezentuje utwór, poziom i nuty (gesty dyrygenckie) — i potwierdzić sygnatury punktów wpięcia;
+  3. dopiero potem zdefiniować **odwzorowanie** `lane`/`type`/`durationMs` z `beatmap.json` na gesty gry **[decyzja odłożona: bez kontraktu gry nie zgadujemy]**; odwzorowanie jest warstwą adaptera i nie zmienia formatów z §2;
+  4. test akceptacyjny w goglach Windows PCVR: syntetyczna paczka zainstalowana przez menedżer **pojawia się w menu Maestro i da się ją uruchomić**. Dopiero ten wynik zamyka M-UE.
+- Wymagane do testu: właściwy build gry, Windows PCVR (gogle + SteamVR/OpenXR), zgoda na użycie zewnętrznego narzędzia modującego.
 
 ## 8. Definition of Done
 
@@ -108,4 +148,8 @@ Runtime pomija katalogi zaczynające się od kropki.
 | D9 | Runtime odczytuje ZIP wyeksportowany przez edytor i zainstalowany przez menedżer, także ze ścieżki ze spacjami i polskimi znakami | 4 |
 | D10 | Scena testowa odtwarza mapę względem zegara DSP | 4 |
 | D11 | `game-builds.md` opisuje build gry; patche aktywne wyłącznie dla zweryfikowanego buildu, w przeciwnym razie `NullGameAdapter` | 5 |
-| D12 | `npm run typecheck`, `npm test`, `dotnet test` przechodzą | wszystkie |
+| D12 | `npm run typecheck`, `npm test`, `npm run build`, `dotnet test` przechodzą lokalnie i w CI | wszystkie |
+| D13 | Katalog ręczny lub z niepewnym paragonem: każda operacja zapisu zwraca `E_INSTALL_CONFLICT`, pliki bez zmian; UI „Dodany ręcznie” | 3 |
+| D14 | Aktualizacja do wersji bez audio nigdy nie zostawia utworu bez grywalnego audio (§5.4), także po anulowaniu lub przerwaniu | 3 |
+| D15 | Własność i zatwierdzenie pod wspólną blokadą; odświeżanie listy tylko czyta | 3 |
+| D16 | Własny utwór pojawia się w menu Maestro i da się go uruchomić (adapter Unreal, test PCVR) | M-UE |
