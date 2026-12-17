@@ -147,6 +147,15 @@ export class ModManager {
           await rm(journalPath, { force: true });
           continue;
         }
+        // A damaged journal (null, wrong shape, unsafe id) must not abort recovery of the others.
+        const okJournal =
+          !!j && typeof j === "object" && typeof j.txId === "string" && /^[a-z0-9-]{1,64}$/.test(j.txId) &&
+          typeof j.id === "string" && SONG_ID_RE.test(j.id) && !j.id.includes("..") && (j.state === "prepared" || j.state === "swapping");
+        if (!okJournal) {
+          await rm(journalPath, { force: true });
+          report.cleaned.push(`.tx/${f}`);
+          continue;
+        }
         const staging = this.dir(".staging", j.txId);
         const backup = this.dir(".backup", j.txId);
         const target = this.songDir(j.id);
@@ -271,12 +280,17 @@ export class ModManager {
       return { kind: "uncertain", reason: ".install.json is not valid JSON" };
     }
     if (!isReceipt(receipt)) return { kind: "uncertain", reason: ".install.json is malformed" };
-    let manifest: { id?: unknown; version?: unknown };
+    let parsed: unknown;
     try {
-      manifest = JSON.parse(await readFile(join(dir, "song.json"), "utf8"));
+      parsed = JSON.parse(await readFile(join(dir, "song.json"), "utf8"));
     } catch {
       return { kind: "uncertain", reason: "song.json missing or unreadable" };
     }
+    // Valid JSON is not enough: null, arrays and scalars would throw on property access below.
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { kind: "uncertain", reason: "song.json is not a JSON object" };
+    }
+    const manifest = parsed as { id?: unknown; version?: unknown };
     if (receipt.id !== id || manifest.id !== id) {
       return { kind: "uncertain", reason: `ids differ: folder ${id}, receipt ${receipt.id}, song.json ${String(manifest.id)}` };
     }

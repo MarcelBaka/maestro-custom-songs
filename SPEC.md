@@ -89,11 +89,16 @@ Runtime pomija katalogi zaczynające się od kropki.
 Katalog `CustomSongs/<id>/` jest **zarządzany** przez aplikację tylko wtedy, gdy zawiera poprawny `.install.json` (wszystkie pola paragonu) oraz identyfikator z paragonu, identyfikator z `song.json` i nazwa katalogu są równe, a wersja z paragonu równa się wersji z `song.json` **[decyzja: zmiana wersji poza aplikacją też oznacza ręczną ingerencję]**. Pozostałe katalogi to:
 
 - **ręczne** — brak `.install.json` (utwór skopiowany przez użytkownika);
-- **niepewne** — paragon uszkodzony, niekompletny albo niezgodny z manifestem lub katalogiem, katalog jest dowiązaniem albo nie jest katalogiem.
+- **niepewne** — paragon uszkodzony, niekompletny albo niezgodny z manifestem lub katalogiem; `song.json` nie jest obiektem JSON (np. `null`); katalog jest dowiązaniem albo nie jest katalogiem. Uszkodzony utwór nigdy nie blokuje wczytania listy.
 
 Instalacja z ZIP i z indeksu, aktualizacja, uzupełnianie audio i usuwanie odmawiają kodem `E_INSTALL_CONFLICT` dla katalogu ręcznego lub niepewnego i nie zmieniają w nim żadnego bajtu. Instalacja z indeksu sprawdza własność także przed pobraniem. UI pokazuje taki utwór ze statusem „Dodany ręcznie” i bez akcji zarządzania; nie jest proponowany do aktualizacji.
 
-Sprawdzenie własności, odzyskiwanie, staging i zatwierdzenie wykonują się pod **jedną blokadą** katalogu `CustomSongs`: kolejka w procesie oraz plik `CustomSongs/.lock` (`pid`, token) między procesami. Blokada procesu, który już nie żyje, albo starsza niż 10 min jest przejmowana; po 30 s oczekiwania operacja kończy się `E_LOCKED`. Odświeżanie listy jest wyłącznie odczytem: nie uruchamia odzyskiwania i niczego nie zapisuje, więc nie usunie stagingu trwającej instalacji.
+Sprawdzenie własności, odzyskiwanie, staging i zatwierdzenie wykonują się pod **jedną blokadą** katalogu `CustomSongs`: kolejka w procesie oraz plik `CustomSongs/.lock` (`pid`, token, czas) między procesami. Protokół pliku:
+
+- `.lock` powstaje atomowo z kompletną treścią (zapis do prywatnego pliku tymczasowego, potem hard link; `EEXIST` = zajęte). Na systemach plików bez hard linków — wyłączne utworzenie pliku.
+- Blokada jest przeterminowana, gdy jej proces nie żyje albo jest starsza niż 10 min. Blokada nieczytelna (w trakcie tworzenia lub uszkodzona) **nigdy** nie jest uznawana za porzuconą na podstawie treści — dopiero gdy plik jest starszy niż 10 min.
+- Każde usunięcie `.lock` (przejęcie przeterminowanej i zwolnienie własnej) odbywa się pod krótką blokadą przejęcia `.lock.takeover`, po ponownym odczycie i porównaniu tokenu. Dwa procesy nie mogą więc obu uznać tej samej blokady za martwą i skasować sobie nawzajem nowych. Blokada przejęcia starsza niż 30 s należy do procesu, który padł, i jest usuwana.
+- Po 30 s oczekiwania operacja kończy się `E_LOCKED`. Odświeżanie listy jest wyłącznie odczytem: nie uruchamia odzyskiwania i niczego nie zapisuje, więc nie usunie stagingu trwającej instalacji.
 
 ### 5.4 Audio przy instalacji i aktualizacji
 
