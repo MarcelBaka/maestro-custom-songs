@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "timing": {
+    "bpm": 120,
+    "offsetMs": 0,
+    "snap": 4
+  },
+  "notes": [
+    {
+      "t": 2001,
+      "lane": 0,
+      "type": "tap"
+    }
+  ]
+}

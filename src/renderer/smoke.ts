@@ -1,0 +1,71 @@
+import { addNote } from "../core/editing";
+import type { Editor } from "./editor";
+
+/**
+ * Automated check of D2/D4 inside the real Electron renderer (npm run smoke):
+ * decodes synthetic OGG/MP3/WAV with Web Audio, plays each one, draws the waveform,
+ * schedules metronome + hitsound clicks and exercises undo.
+ */
+export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; bytes: ArrayBuffer }>): Promise<void> {
+  const report: { ok: boolean; formats: Record<string, unknown>; checks: Record<string, boolean>; errors: string[] } = { ok: false, formats: {}, checks: {}, errors: [] };
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    for (const f of fixtures) {
+      try {
+        await editor.loadAudio({ path: f.name, name: f.name, bytes: f.bytes });
+        const before = editor.engine.positionMs();
+        await editor.engine.play();
+        await sleep(400);
+        const advanced = editor.engine.positionMs() - before;
+        editor.engine.pause();
+        report.formats[f.name] = {
+          decoded: true,
+          durationMs: Math.round(editor.engine.durationMs),
+          playedMs: Math.round(advanced),
+          contextState: editor.engine.ctx.state,
+          ok: editor.engine.durationMs > 900 && advanced > 150,
+        };
+      } catch (e) {
+        report.formats[f.name] = { decoded: false, error: String(e), ok: false };
+      }
+    }
+    // waveform pixels
+    editor.render();
+    const g = editor.canvas.getContext("2d")!;
+    const img = g.getImageData(0, 0, editor.canvas.width, Math.min(editor.canvas.height, 160));
+    let colored = 0;
+    for (let i = 0; i < img.data.length; i += 4) if (img.data[i + 2]! > 200 && img.data[i]! < 160) colored++;
+    report.checks.waveformDrawn = colored > 100;
+
+    // metronome + hitsound scheduling against the audio clock
+    editor.project.difficulties[0]!.notes = addNote(addNote([], { t: 100, lane: 0, type: "tap" }), { t: 300, lane: 1, type: "tap" });
+    editor.engine.metronome = true;
+    editor.engine.hitsounds = true;
+    editor.engine.seek(0);
+    const clicksBefore = editor.engine.scheduledClicks;
+    await editor.engine.play();
+    await sleep(700);
+    editor.engine.pause();
+    report.checks.clicksScheduled = editor.engine.scheduledClicks - clicksBefore >= 3;
+
+    // undo through the editor API
+    const n0 = editor.notes.length;
+    (editor as unknown as { edit: (f: (p: typeof editor.project) => void) => void }).edit((p) => (p.difficulties[0]!.notes = []));
+    const cleared = editor.notes.length === 0;
+    editor.undo();
+    report.checks.undoWorks = cleared && editor.notes.length === n0;
+
+    // leave a representative state on screen for the screenshot
+    editor.project.difficulties[0]!.notes = [
+      { t: 0, lane: 0, type: "tap" }, { t: 250, lane: 1, type: "tap" }, { t: 500, lane: 2, type: "hold", durationMs: 500 },
+      { t: 750, lane: 3, type: "tap" }, { t: 1000, lane: 0, type: "tap" }, { t: 1250, lane: 1, type: "tap" },
+    ];
+    editor.engine.seek(620);
+    editor.render();
+    const formatsOk = ["synthetic.wav", "synthetic.ogg", "synthetic.mp3"].every((n) => (report.formats[n] as { ok?: boolean } | undefined)?.ok);
+    report.ok = formatsOk && Object.values(report.checks).every(Boolean);
+  } catch (e) {
+    report.errors.push(String((e as Error).stack ?? e));
+  }
+  window.mcs.smokeReport(report);
+}

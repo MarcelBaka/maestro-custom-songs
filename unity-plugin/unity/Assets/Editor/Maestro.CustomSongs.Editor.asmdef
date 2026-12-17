@@ -1,0 +1,5 @@
+{
+  "name": "Maestro.CustomSongs.Editor",
+  "references": ["Maestro.CustomSongs.Unity"],
+  "includePlatforms": ["Editor"]
+}

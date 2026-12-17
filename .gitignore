@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+*.log
+unity-plugin/**/bin/
+unity-plugin/**/obj/
+unity-plugin/unity/Library/
+unity-plugin/unity/Temp/
+unity-plugin/unity/Logs/
+unity-plugin/unity/UserSettings/
+unity-plugin/unity/*.csproj
+unity-plugin/unity/*.sln

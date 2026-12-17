@@ -1,0 +1,6 @@
+{
+  "name": "Maestro.CustomSongs.Unity",
+  "rootNamespace": "Maestro.CustomSongs.Unity",
+  "references": ["Maestro.CustomSongs"],
+  "autoReferenced": true
+}

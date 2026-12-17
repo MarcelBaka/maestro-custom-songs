@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "com.maestro.customsongs": "file:../../package",
+    "com.unity.test-framework": "1.5.1",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.unitywebrequestaudio": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0"
+  },
+  "testables": ["com.maestro.customsongs"]
+}

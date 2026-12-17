@@ -1,0 +1,7 @@
+{
+  "name": "com.maestro.customsongs",
+  "version": "0.1.0",
+  "displayName": "Maestro Custom Songs Runtime",
+  "description": "Reads CustomSongs/, validates packages and plays beatmaps against the DSP clock.",
+  "unity": "6000.3"
+}

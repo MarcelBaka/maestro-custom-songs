@@ -1,0 +1,379 @@
+{
+  "description": "Shared validator cases. codes = set of distinct error codes expected.",
+  "cases": [
+    {
+      "name": "song-valid",
+      "kind": "song",
+      "path": "files/song-valid.json",
+      "valid": true,
+      "codes": []
+    },
+    {
+      "name": "song-bad-id",
+      "kind": "song",
+      "path": "files/song-bad-id.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-missing-audio",
+      "kind": "song",
+      "path": "files/song-missing-audio.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-extra-prop",
+      "kind": "song",
+      "path": "files/song-extra-prop.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-bad-version",
+      "kind": "song",
+      "path": "files/song-bad-version.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-audio-path-traversal",
+      "kind": "song",
+      "path": "files/song-audio-path-traversal.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-bad-sha",
+      "kind": "song",
+      "path": "files/song-bad-sha.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-format-version-2",
+      "kind": "song",
+      "path": "files/song-format-version-2.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-no-difficulties",
+      "kind": "song",
+      "path": "files/song-no-difficulties.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "song-duplicate-difficulty",
+      "kind": "song",
+      "path": "files/song-duplicate-difficulty.json",
+      "valid": false,
+      "codes": [
+        "E_DUPLICATE_DIFFICULTY"
+      ]
+    },
+    {
+      "name": "song-polish-title",
+      "kind": "song",
+      "path": "files/song-polish-title.json",
+      "valid": true,
+      "codes": []
+    },
+    {
+      "name": "beatmap-valid",
+      "kind": "beatmap",
+      "path": "files/beatmap-valid.json",
+      "valid": true,
+      "codes": [],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-valid-no-duration",
+      "kind": "beatmap",
+      "path": "files/beatmap-valid-no-duration.json",
+      "valid": true,
+      "codes": []
+    },
+    {
+      "name": "beatmap-empty-notes",
+      "kind": "beatmap",
+      "path": "files/beatmap-empty-notes.json",
+      "valid": true,
+      "codes": [],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-bad-snap",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-snap.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-bpm-too-low",
+      "kind": "beatmap",
+      "path": "files/beatmap-bpm-too-low.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-lane-out-of-range",
+      "kind": "beatmap",
+      "path": "files/beatmap-lane-out-of-range.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-negative-t",
+      "kind": "beatmap",
+      "path": "files/beatmap-negative-t.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-fractional-t",
+      "kind": "beatmap",
+      "path": "files/beatmap-fractional-t.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-bad-type",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-type.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-unsorted",
+      "kind": "beatmap",
+      "path": "files/beatmap-unsorted.json",
+      "valid": false,
+      "codes": [
+        "E_NOTES_UNSORTED"
+      ]
+    },
+    {
+      "name": "beatmap-duplicate",
+      "kind": "beatmap",
+      "path": "files/beatmap-duplicate.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_DUPLICATE"
+      ]
+    },
+    {
+      "name": "beatmap-hold-no-duration",
+      "kind": "beatmap",
+      "path": "files/beatmap-hold-no-duration.json",
+      "valid": false,
+      "codes": [
+        "E_HOLD_DURATION"
+      ]
+    },
+    {
+      "name": "beatmap-tap-with-duration",
+      "kind": "beatmap",
+      "path": "files/beatmap-tap-with-duration.json",
+      "valid": false,
+      "codes": [
+        "E_HOLD_DURATION"
+      ]
+    },
+    {
+      "name": "beatmap-note-past-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-note-past-end.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-note-at-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-note-at-end.json",
+      "valid": true,
+      "codes": [],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-hold-past-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-hold-past-end.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-multiple-errors",
+      "kind": "beatmap",
+      "path": "files/beatmap-multiple-errors.json",
+      "valid": false,
+      "codes": [
+        "E_HOLD_DURATION",
+        "E_NOTE_PAST_END",
+        "E_NOTES_UNSORTED"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "index-valid",
+      "kind": "index",
+      "path": "files/index-valid.json",
+      "valid": true,
+      "codes": []
+    },
+    {
+      "name": "index-empty",
+      "kind": "index",
+      "path": "files/index-empty.json",
+      "valid": true,
+      "codes": []
+    },
+    {
+      "name": "index-bad-date",
+      "kind": "index",
+      "path": "files/index-bad-date.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "index-ftp-url",
+      "kind": "index",
+      "path": "files/index-ftp-url.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "index-bad-variant",
+      "kind": "index",
+      "path": "files/index-bad-variant.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "index-missing-packages",
+      "kind": "index",
+      "path": "files/index-missing-packages.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "package-full",
+      "kind": "package",
+      "path": "packages/package-full",
+      "valid": true,
+      "codes": [],
+      "requireAudio": true
+    },
+    {
+      "name": "package-noaudio",
+      "kind": "package",
+      "path": "packages/package-noaudio",
+      "valid": true,
+      "codes": [],
+      "requireAudio": false
+    },
+    {
+      "name": "package-noaudio-required",
+      "kind": "package",
+      "path": "packages/package-noaudio-required",
+      "valid": false,
+      "codes": [
+        "E_MISSING_FILE"
+      ],
+      "requireAudio": true
+    },
+    {
+      "name": "package-missing-beatmap",
+      "kind": "package",
+      "path": "packages/package-missing-beatmap",
+      "valid": false,
+      "codes": [
+        "E_MISSING_FILE"
+      ],
+      "requireAudio": false
+    },
+    {
+      "name": "package-bad-audio-hash",
+      "kind": "package",
+      "path": "packages/package-bad-audio-hash",
+      "valid": false,
+      "codes": [
+        "E_AUDIO_HASH"
+      ],
+      "requireAudio": false
+    },
+    {
+      "name": "package-note-past-end",
+      "kind": "package",
+      "path": "packages/package-note-past-end",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "requireAudio": false
+    },
+    {
+      "name": "package-invalid-json",
+      "kind": "package",
+      "path": "packages/package-invalid-json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ],
+      "requireAudio": false
+    },
+    {
+      "name": "package-no-manifest",
+      "kind": "package",
+      "path": "packages/package-no-manifest",
+      "valid": false,
+      "codes": [
+        "E_MISSING_FILE"
+      ],
+      "requireAudio": false
+    }
+  ]
+}

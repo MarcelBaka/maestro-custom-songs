@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "id": "fixture.song",
+  "title": "Fixture Zażółć",
+  "artist": "Synth",
+  "mapper": "Tester",
+  "version": "1.0.0",
+  "difficulties": [
+    {
+      "id": "normal",
+      "name": "Normal",
+      "file": "normal.beatmap.json",
+      "level": 3
+    }
+  ]
+}

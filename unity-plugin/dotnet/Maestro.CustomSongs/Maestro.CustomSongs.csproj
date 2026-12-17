@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the engine-independent Unity package sources (package/Runtime) as a plain .NET library. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>Maestro.CustomSongs</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../package/Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>
