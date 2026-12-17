@@ -3,14 +3,15 @@
  *  1. a ZIP with the same id replaced a song folder added by hand;
  *  2. an update to a no-audio release that needs different audio deleted the working audio.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CustomSongsError } from "../src/core/errors";
 import { exportPackage } from "../src/core/exporter";
 import { sha256Hex } from "../src/core/hash";
-import { withSongsLock, LOCK_FILE } from "../src/core/manager/lock";
+import { withSongsLock, LOCK_FILE, TAKEOVER_FILE } from "../src/core/manager/lock";
 import { ModManager, type TxStep } from "../src/core/manager/modManager";
 import { planUpdate } from "../src/core/manager/plan";
 import { LocalIndexServer } from "../src/core/manager/testServer";
@@ -351,5 +352,98 @@ describe("shared lock and read-only listing", () => {
     writeFileSync(join(songs, LOCK_FILE), JSON.stringify({ pid: 2 ** 22 + 12345, token: "dead", createdAt: Date.now() }));
     expect(await withSongsLock(songs, async () => 42)).toBe(42);
     expect(existsSync(join(songs, LOCK_FILE))).toBe(false);
+  });
+});
+
+describe("review of PR #1: cross-process lock", () => {
+  function runWorkers(n: number, iterations: number, holdMs: number, log: string): Promise<number[]> {
+    const worker = join(__dirname, "workers", "lockWorker.ts");
+    return Promise.all(
+      Array.from({ length: n }, () =>
+        new Promise<number>((res) => {
+          const p = spawn(process.execPath, ["--import", "tsx", worker, songs, log, String(iterations), String(holdMs)], { stdio: "ignore" });
+          p.on("exit", (code) => res(code ?? -1));
+        }),
+      ),
+    );
+  }
+
+  function checkLog(log: string, expectedSections: number) {
+    const lines = readFileSync(log, "utf8").trim().split("\n");
+    expect(lines.filter((l) => !/^(enter|exit) \d+$/.test(l))).toEqual([]); // no OVERLAP / ERROR
+    expect(lines.length).toBe(expectedSections * 2);
+    for (let i = 0; i < lines.length; i += 2) {
+      expect(lines[i]!.replace("enter", "exit")).toBe(lines[i + 1]); // strictly enter/exit pairs, never interleaved
+    }
+  }
+
+  it("never lets two processes into the critical section", async () => {
+    mkdirSync(songs, { recursive: true });
+    const log = join(root, "lock.log");
+    writeFileSync(log, "");
+    expect(await runWorkers(4, 6, 10, log)).toEqual([0, 0, 0, 0]);
+    checkLog(log, 24);
+    expect(existsSync(join(songs, LOCK_FILE))).toBe(false);
+    expect(existsSync(join(songs, TAKEOVER_FILE))).toBe(false);
+  }, 120_000);
+
+  it("lets exactly one process at a time take over a stale lock that several see at once", async () => {
+    mkdirSync(songs, { recursive: true });
+    writeFileSync(join(songs, LOCK_FILE), JSON.stringify({ pid: 2 ** 22 + 4242, token: "dead", createdAt: Date.now() }));
+    const log = join(root, "lock.log");
+    writeFileSync(log, "");
+    expect(await runWorkers(5, 3, 5, log)).toEqual([0, 0, 0, 0, 0]);
+    checkLog(log, 15);
+  }, 120_000);
+
+  it("does not treat an unreadable (mid-creation) lock as abandoned", async () => {
+    mkdirSync(songs, { recursive: true });
+    writeFileSync(join(songs, LOCK_FILE), ""); // what a reader could see while a lock is being written
+    await expectCode(withSongsLock(songs, async () => 1, { timeoutMs: 300 }), "E_LOCKED");
+    expect(existsSync(join(songs, LOCK_FILE))).toBe(true);
+  });
+
+  it("takes over an unreadable lock only once it is older than staleMs", async () => {
+    mkdirSync(songs, { recursive: true });
+    const lock = join(songs, LOCK_FILE);
+    writeFileSync(lock, "");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    expect(await withSongsLock(songs, async () => "ok", { staleMs: 30_000 })).toBe("ok");
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("removes an abandoned takeover lock left by a crashed process", async () => {
+    mkdirSync(songs, { recursive: true });
+    writeFileSync(join(songs, LOCK_FILE), JSON.stringify({ pid: 2 ** 22 + 77, token: "dead", createdAt: Date.now() }));
+    writeFileSync(join(songs, TAKEOVER_FILE), JSON.stringify({ pid: 2 ** 22 + 78, token: "crashed", createdAt: Date.now() - 120_000 }));
+    expect(await withSongsLock(songs, async () => "ok", { timeoutMs: 5_000 })).toBe("ok");
+    expect(existsSync(join(songs, TAKEOVER_FILE))).toBe(false);
+  });
+});
+
+describe("review of PR #1: damaged song.json does not break the list", () => {
+  for (const content of ["null", "[]", "42", '"text"']) {
+    it(`song.json = ${content} → listed as uncertain, writes refused`, async () => {
+      const v1 = release("1.0.0");
+      await manager().installFromZipFile(v1.zipPath);
+      writeFileSync(join(songDir(), "song.json"), content);
+      const list = await manager().listInstalled();
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ id: ID, ownership: "uncertain", valid: false });
+      expect(list[0]!.ownershipReason).toMatch(/not a JSON object/);
+      await expectCode(manager().installFromZipFile(release("2.0.0", { freq: 500 }).zipPath), "E_INSTALL_CONFLICT");
+    });
+  }
+
+  it("a damaged transaction journal does not abort recovery", async () => {
+    await manager().installFromZipFile(release("1.0.0").zipPath);
+    mkdirSync(join(songs, ".tx"), { recursive: true });
+    writeFileSync(join(songs, ".tx", "a.json"), "null");
+    writeFileSync(join(songs, ".tx", "b.json"), JSON.stringify({ txId: "x", id: "../../evil", state: "swapping" }));
+    const report = await manager().recover();
+    expect(report.cleaned).toEqual(expect.arrayContaining([".tx/a.json", ".tx/b.json"]));
+    assertPlayable("1.0.0");
+    assertNoLeftovers();
   });
 });
