@@ -1,7 +1,7 @@
 # Maestro Custom Songs — specyfikacja
 
-Status: wersja robocza 1.1 (2026-12-17). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
-(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27.
+Status: wersja robocza 1.2 (2026-12-17). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
+(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27. 1.2 doprecyzowuje plan M-UE: PAK jako kandydat pierwszego wyboru, UE4SS opcjonalnie.
 Każda decyzja dopisana tutaj, a niezawarta w poleceniu, jest oznaczona **[decyzja]**.
 
 ## 1. Cel
@@ -126,12 +126,12 @@ Stan rozpoznania (szczegóły i dowody: `unity-plugin/docs/game-builds.md`): bui
 
 - Interfejs `IGameAdapter`; domyślny i jedyny aktywny adapter to `NullGameAdapter` — niczego w grze nie modyfikuje.
 - Rejestr zweryfikowanych buildów (`GameBuildRegistry`) jest pusty; patch może być aktywny wyłącznie dla wpisu z SHA-256 pliku wykonywalnego, silnikiem, loaderem z wersją i potwierdzonymi sygnaturami. Dla Unreal `GameAdapterFactory` zawsze zwraca `NullGameAdapter`.
-- **Kamień milowy M-UE: adapter Unreal** (otwarty, zablokowany):
-  1. potwierdzić ścieżkę modowania na tym buildzie (kandydat: UE4SS) i zapisać ją w `game-builds.md`;
-  2. ustalić kontrakt gry — jak gra reprezentuje utwór, poziom i nuty (gesty dyrygenckie) — i potwierdzić sygnatury punktów wpięcia;
+- **Kamień milowy M-UE: adapter Unreal** (otwarty, integracja niezweryfikowana w grze). Szczegółowa instrukcja dla Claude Code, źródła, kolejność prac i kryteria akceptacji: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md) **[decyzja]**.
+  1. rozpocząć od read-only analizy PAK i zasobów aktualnego buildu; wcześniejszy mod społecznościowy raportuje działanie PAK z dodatkowymi utworami, lecz nie potwierdza zgodności z 27226664. Preferować osobny lokalny adapter PAK, UE4SS rozważyć do diagnostyki lub późniejszej rejestracji runtime;
+  2. ustalić kontrakt gry — jak gra reprezentuje utwór, poziom i nuty (gesty dyrygenckie) — i potwierdzić strukturę zasobów lub rzeczywiste punkty wpięcia, jeśli potrzebne;
   3. dopiero potem zdefiniować **odwzorowanie** `lane`/`type`/`durationMs` z `beatmap.json` na gesty gry **[decyzja odłożona: bez kontraktu gry nie zgadujemy]**; odwzorowanie jest warstwą adaptera i nie zmienia formatów z §2;
   4. test akceptacyjny w goglach Windows PCVR: syntetyczna paczka zainstalowana przez menedżer **pojawia się w menu Maestro i da się ją uruchomić**. Dopiero ten wynik zamyka M-UE.
-- Wymagane do testu: właściwy build gry, Windows PCVR (gogle + SteamVR/OpenXR), zgoda na użycie zewnętrznego narzędzia modującego.
+- Wymagane do testu: właściwy build gry, Windows PCVR (gogle + SteamVR/OpenXR) i zgoda na modyfikację lokalnej instalacji. Nie omijać zabezpieczeń. Formatów §2, oryginalnych PAK/EXE i referencyjnego runtime Unity nie zmieniać w ramach adaptera. Weryfikacja statyczna i generowanie PAK nie zamykają M-UE.
 
 ## 8. Definition of Done
 
