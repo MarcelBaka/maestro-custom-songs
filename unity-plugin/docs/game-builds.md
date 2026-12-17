@@ -34,16 +34,20 @@ Moduły niezależne od integracji działają i są przetestowane: kontrakty, edy
 
 ## Czego brakuje do zamknięcia etapu 5
 
-Etap pozostaje **zablokowany** i jest prowadzony jako kamień milowy **M-UE** (adapter Unreal) w SPEC.md §7; Unity pozostaje środowiskiem testowym. Test w grze nie został wykonany (2026-12-17): w tej sesji nie było zgody na zewnętrzne narzędzie modujące ani możliwości przejścia testu w goglach. Do zamknięcia potrzebny jest jeden z dwóch warunków:
+Etap pozostaje otwarty — test w grze na buildzie 27226664 nie został wykonany. Unity jest wyłącznie środowiskiem referencyjnym.
 
-1. **Decyzja o zmianie celu integracji na Unreal (zalecane).** Trzeba zaktualizować §7 SPEC.md. Realna ścieżka to [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) (wstrzykiwanie przez proxy DLL, dostęp przez refleksję UObject, mody Lua/C++). Wtedy należy:
-   - sprawdzić, czy UE4SS obsługuje ten build 4.27 (wymaga uruchomienia gry z UE4SS i wygenerowania dumpu — **potrzebny zestaw Windows PCVR**, bo gra startuje w VR);
-   - na podstawie dumpu (`UE4SS_ObjectDump.txt`, CXXHeaderDump) zidentyfikować klasę katalogu utworów i funkcję ładowania mapy, a następnie potwierdzić ich sygnatury i wpisać je do tej tabeli;
-   - napisać adapter Unreal (mod UE4SS), który czyta `CustomSongs/` tym samym kontraktem (schematy w `/schemas`, reguły S1–S5);
-   - przeprowadzić test akceptacyjny w goglach: utwór zainstalowany przez menedżer pojawia się w grze i gra się zgodnie z mapą.
-2. **Unity-owy build Maestro** (jeśli taki istnieje, np. inna platforma lub wersja deweloperska): uruchomić `GameBuildProbe.Probe` na jego folderze, ustalić backend i loader, potwierdzić sygnatury, a następnie dodać wpis `VerifiedBuild` (SHA-256 exe, backend, loader + wersja, sygnatury) i adapter Harmony aktywowany wyłącznie dla tego wpisu.
+### Aktualizacja rozpoznania — 2026-12-17
 
-Testu, którego brakuje, nie da się wykonać na tej maszynie bez gogli PCVR i bez decyzji z punktu 1: „utwór z `CustomSongs/` jest widoczny i grywalny w Maestro”.
+Zidentyfikowano [ScarVite/Maestro-Mods](https://github.com/ScarVite/Maestro-Mods/blob/f629676bd579450bc9cdaf6eea262b7cadedda27/TECHNICAL.md). Autor raportuje działające dodatkowe utwory w starszym buildzie z 2026-08-10 (UE 4.27.2) dzięki PAK w `Content/Paks/~mods`, z nowymi zasobami oraz nakładką na `/Game/LEVEL/Teatro/DA_Tracks`. To rozpoznanie zewnętrzne, nie pomiar naszego buildu. Wtedy nie było szyfrowania ani plików .sig; ten stan nie został jeszcze sprawdzony dla naszego builda.
+
+**Dalszy plan M-UE** — [instrukcja techniczna dla Claude Code](../../docs/UNREAL_INTEGRATION.md):
+
+1. Read-only analiza PAK aktualnego buildu: podpisy, wersja, klasy i właściwości, zależności audio i map.
+2. Adapter niezmienionych kontraktów oraz generator własnych zasobów/PAK w stagingu.
+3. Autoryzowany test syntetycznego utworu na Windows PCVR.
+4. Integracja z managerem po potwierdzeniu działania.
+
+UE4SS jest opcjonalnym narzędziem diagnostycznym lub alternatywą do rejestracji runtime, jeżeli ścieżka PAK-only okaże się niewystarczająca. Nie zakłada się żadnych hooków, nie omija zabezpieczeń i nie aktywuje wpisu kompatybilności bez rzeczywistego testu. Wcześniejsza sugestia Harmony nie ma zastosowania do rozpoznanego buildu Unreal.
 
 ## Szablon wpisu dla zweryfikowanego buildu
 
