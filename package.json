@@ -1,0 +1,32 @@
+{
+  "name": "maestro-custom-songs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Edytor beatmap i menedżer modów dla Maestro Custom Songs",
+  "main": "dist/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "fixtures:audio": "node scripts/gen-audio-fixtures.mjs",
+    "smoke": "npm run build && electron . --smoke-test",
+    "pipeline": "tsx scripts/pipeline-e2e.ts",
+    "test:dotnet": "dotnet test unity-plugin/dotnet/Maestro.CustomSongs.Tests",
+    "fixtures:contracts": "tsx scripts/gen-contract-fixtures.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fflate": "^0.8.4"
+  }
+}

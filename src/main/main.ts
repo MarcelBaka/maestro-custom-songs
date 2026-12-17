@@ -1,0 +1,270 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { CustomSongsError } from "../core/errors";
+import { exportPackage, validateProject } from "../core/exporter";
+import { sha256Hex } from "../core/hash";
+import { ModManager } from "../core/manager/modManager";
+import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
+import { makeSineWav } from "../core/wav";
+import type { AudioFilePayload, Result, Settings } from "../shared/api";
+
+const SMOKE = process.argv.includes("--smoke-test");
+const AUDIO_FILTER = { name: "Audio (OGG, MP3, WAV)", extensions: ["ogg", "mp3", "wav"] };
+const ZIP_FILTER = { name: "Paczka utworu (ZIP)", extensions: ["zip"] };
+const PROJECT_FILTER = { name: "Projekt Maestro Custom Songs", extensions: [PROJECT_EXTENSION.slice(1)] };
+
+let win: BrowserWindow | null = null;
+/** Audio files the user picked (dialog or opened project). The renderer may only refer to these. */
+const allowedAudio = new Set<string>();
+
+// ------------------------------------------------------------------ settings
+
+function settingsPath() {
+  return join(app.getPath("userData"), "settings.json");
+}
+
+function defaultSettings(): Settings {
+  return {
+    songsRoot: join(app.getPath("documents"), "Maestro Custom Songs", "CustomSongs"),
+    indexUrl: process.env.MCS_INDEX_URL ?? "",
+  };
+}
+
+function loadSettings(): Settings {
+  try {
+    return { ...defaultSettings(), ...JSON.parse(readFileSync(settingsPath(), "utf8")) };
+  } catch {
+    return defaultSettings();
+  }
+}
+
+function saveSettings(s: Settings) {
+  mkdirSync(dirname(settingsPath()), { recursive: true });
+  writeFileSync(settingsPath(), JSON.stringify(s, null, 2));
+}
+
+function manager(): ModManager {
+  const s = loadSettings();
+  return new ModManager({ songsRoot: s.songsRoot, cacheDir: join(app.getPath("userData"), "index-cache"), indexUrl: s.indexUrl });
+}
+
+// ------------------------------------------------------------------ helpers
+
+function fail(e: unknown): Result<never> {
+  if (e instanceof CustomSongsError) return { ok: false, error: e.message, code: e.code, issues: e.issues };
+  return { ok: false, error: (e as Error).message ?? String(e) };
+}
+
+async function guard<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, value: await fn() };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+async function readAudio(path: string): Promise<AudioFilePayload> {
+  const buf = await readFile(path);
+  allowedAudio.add(resolve(path));
+  return { path: resolve(path), name: basename(path), bytes: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer };
+}
+
+function requireAllowedAudio(p: string): string {
+  const abs = resolve(p);
+  if (!allowedAudio.has(abs)) throw new Error("Plik audio nie został wybrany przez użytkownika");
+  return abs;
+}
+
+// ------------------------------------------------------------------ IPC: editor
+
+ipcMain.handle("audio:open", () =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return readAudio(r.filePaths[0]);
+  }),
+);
+
+ipcMain.handle("project:open", () =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [PROJECT_FILTER] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const path = r.filePaths[0];
+    const project = parseProject(await readFile(path, "utf8"));
+    let audio: AudioFilePayload | null = null;
+    if (project.audio) {
+      const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
+      if (existsSync(abs)) audio = await readAudio(abs);
+    }
+    return { project, path, audio };
+  }),
+);
+
+ipcMain.handle("project:save", (_e, project: ProjectFile, path: string | null, audioAbs: string | null, saveAs: boolean) =>
+  guard(async () => {
+    let target = path;
+    if (!target || saveAs) {
+      const r = await dialog.showSaveDialog(win!, { defaultPath: `${project.meta.id}${PROJECT_EXTENSION}`, filters: [PROJECT_FILTER] });
+      if (r.canceled || !r.filePath) return null;
+      target = r.filePath;
+    }
+    const copy: ProjectFile = JSON.parse(JSON.stringify(project));
+    if (copy.audio && audioAbs) {
+      const abs = requireAllowedAudio(audioAbs);
+      const rel = relative(dirname(target), abs);
+      copy.audio.path = isAbsolute(rel) ? abs : rel; // other drive → keep absolute
+      copy.audio.sha256 = sha256Hex(new Uint8Array(await readFile(abs)));
+    }
+    await writeFile(target, serializeProject(copy), "utf8");
+    return { path: target, project: copy };
+  }),
+);
+
+ipcMain.handle("project:validate", (_e, project: ProjectFile) => validateProject(project));
+
+ipcMain.handle("export:zip", (_e, project: ProjectFile, audioAbs: string, includeAudio: boolean) =>
+  guard(async () => {
+    const abs = requireAllowedAudio(audioAbs);
+    const audio = new Uint8Array(await readFile(abs));
+    const projectForExport: ProjectFile = { ...project, audio: project.audio ? { ...project.audio, path: abs } : null };
+    const result = exportPackage(projectForExport, audio, { includeAudio }); // throws (blocks) on any validation issue
+    const r = await dialog.showSaveDialog(win!, { defaultPath: result.fileName, filters: [ZIP_FILTER] });
+    if (r.canceled || !r.filePath) return null;
+    await writeFile(r.filePath, result.zip);
+    shell.showItemInFolder(r.filePath);
+    return { path: r.filePath, fileName: result.fileName, sha256: result.sha256 };
+  }),
+);
+
+// ------------------------------------------------------------------ IPC: mods
+
+ipcMain.handle("settings:get", () => loadSettings());
+ipcMain.handle("settings:set", (_e, s: Partial<Settings>) => {
+  const next = { ...loadSettings(), ...s };
+  saveSettings(next);
+  return next;
+});
+ipcMain.handle("settings:chooseSongsRoot", () =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory", "createDirectory"], title: "Wybierz folder CustomSongs" });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const next = { ...loadSettings(), songsRoot: r.filePaths[0] };
+    saveSettings(next);
+    return next;
+  }),
+);
+ipcMain.handle("mods:index", (_e, force: boolean) => guard(() => manager().getIndex({ forceRefresh: force })));
+ipcMain.handle("mods:installed", () =>
+  guard(async () => {
+    const m = manager();
+    await m.recover();
+    return m.listInstalled();
+  }),
+);
+ipcMain.handle("mods:install", (_e, id: string, variant: "full" | "noaudio") =>
+  guard(async () => {
+    const m = manager();
+    const { index } = await m.getIndex();
+    return m.installFromIndex(index, id, variant);
+  }),
+);
+ipcMain.handle("mods:installZip", () =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [ZIP_FILTER] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return manager().installFromZipFile(r.filePaths[0]);
+  }),
+);
+ipcMain.handle("mods:update", (_e, id: string) =>
+  guard(async () => {
+    const m = manager();
+    const { index } = await m.getIndex({ forceRefresh: true });
+    return (await m.update(index, id)) ?? null;
+  }),
+);
+ipcMain.handle("mods:fillAudio", (_e, id: string) =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return manager().fillAudio(id, r.filePaths[0]);
+  }),
+);
+ipcMain.handle("mods:remove", (_e, id: string) =>
+  guard(async () => {
+    const answer = await dialog.showMessageBox(win!, {
+      type: "warning",
+      buttons: ["Usuń", "Anuluj"],
+      defaultId: 1,
+      cancelId: 1,
+      message: `Usunąć utwór ${id}?`,
+      detail: "Folder utworu zostanie usunięty z CustomSongs.",
+    });
+    if (answer.response !== 0) throw new Error("Anulowano");
+    await manager().remove(id);
+    return true as const;
+  }),
+);
+
+// ------------------------------------------------------------------ smoke test (D2, automated)
+
+ipcMain.handle("smoke:info", async () => {
+  if (!SMOKE) return { enabled: false, fixtures: [] };
+  const fixtures: Array<{ name: string; bytes: ArrayBuffer }> = [];
+  const wav = makeSineWav({ durationMs: 1500, freq: 440, sampleRate: 22050 });
+  fixtures.push({ name: "synthetic.wav", bytes: wav.buffer.slice(0) as ArrayBuffer });
+  for (const f of ["synthetic.ogg", "synthetic.mp3"]) {
+    const p = join(app.getAppPath(), "fixtures", "audio", f);
+    if (existsSync(p)) {
+      const b = readFileSync(p);
+      fixtures.push({ name: f, bytes: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer });
+    }
+  }
+  return { enabled: true, fixtures };
+});
+
+ipcMain.on("smoke:report", async (_e, report: { ok: boolean }) => {
+  const out = join(app.getAppPath(), "out");
+  mkdirSync(out, { recursive: true });
+  try {
+    win!.showInactive(); // hidden windows do not repaint; show briefly so the capture is current
+    await new Promise((r) => setTimeout(r, 600));
+    const img = await win!.webContents.capturePage();
+    writeFileSync(join(out, "smoke-screenshot.png"), img.toPNG());
+  } catch (e) {
+    console.error("screenshot failed", e);
+  }
+  writeFileSync(join(out, "smoke-report.json"), JSON.stringify(report, null, 2));
+  console.log("SMOKE REPORT", JSON.stringify(report));
+  app.exit(report.ok ? 0 : 1);
+});
+
+// ------------------------------------------------------------------ window
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    show: !SMOKE,
+    title: "Maestro Custom Songs",
+    backgroundColor: "#15171c",
+    webPreferences: {
+      preload: join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  void win.loadFile(join(__dirname, "index.html"));
+  if (SMOKE) setTimeout(() => {
+    console.error("SMOKE TIMEOUT");
+    app.exit(2);
+  }, 30000);
+}
+
+app.whenReady().then(createWindow);
+app.on("window-all-closed", () => app.quit());

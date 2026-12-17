@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "generatedAt": "yesterday",
+  "songs": [
+    {
+      "id": "fixture.song",
+      "title": "Fixture",
+      "artist": "Synth",
+      "mapper": "Tester",
+      "version": "1.0.0",
+      "audioSha256": "d27db4889b316007657982354eb7a10c6211ef8674f0a86a0247441e8ff5a7ee",
+      "packages": [
+        {
+          "variant": "full",
+          "url": "https://example.org/fixture.song-1.0.0.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "sizeBytes": 100
+        }
+      ]
+    }
+  ]
+}

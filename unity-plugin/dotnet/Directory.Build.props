@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-process compiler: a shared VBCSCompiler server may live outside a sandboxed/virtualized working folder. -->
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <!-- Deep checkouts overflow MAX_PATH (260) in bin/obj; then build into a short folder under %TEMP%. -->
+    <McsArtifacts Condition="'$(McsArtifacts)' == '' and $(MSBuildThisFileDirectory.Length) &gt; 110">$([System.IO.Path]::GetTempPath())mcs-dotnet\</McsArtifacts>
+    <BaseIntermediateOutputPath Condition="'$(McsArtifacts)' != ''">$(McsArtifacts)obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(McsArtifacts)' != ''">$(McsArtifacts)bin\$(MSBuildProjectName)\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

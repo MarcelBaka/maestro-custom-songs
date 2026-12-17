@@ -1,0 +1,10 @@
+{
+  "name": "Maestro.CustomSongs",
+  "rootNamespace": "Maestro.CustomSongs",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "noEngineReferences": true
+}

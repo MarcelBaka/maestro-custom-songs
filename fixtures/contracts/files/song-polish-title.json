@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "id": "fixture.song",
+  "title": "Łódź – żółta gęś",
+  "artist": "Synth",
+  "mapper": "Tester",
+  "version": "1.0.0",
+  "audio": {
+    "file": "audio.wav",
+    "sha256": "d27db4889b316007657982354eb7a10c6211ef8674f0a86a0247441e8ff5a7ee",
+    "durationMs": 2000
+  },
+  "difficulties": [
+    {
+      "id": "normal",
+      "name": "Normal",
+      "file": "normal.beatmap.json",
+      "level": 3
+    }
+  ],
+  "tags": [
+    "polskie",
+    "ąę"
+  ]
+}

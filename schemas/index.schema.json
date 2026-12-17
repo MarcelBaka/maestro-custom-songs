@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maestro-custom-songs.local/schemas/index.schema.json",
+  "title": "Maestro custom songs index (index.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion", "generatedAt", "songs"],
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "songs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "artist", "mapper", "version", "audioSha256", "packages"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "artist": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "mapper": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "audioSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["variant", "url", "sha256", "sizeBytes"],
+              "properties": {
+                "variant": { "enum": ["full", "noaudio"] },
+                "url": { "type": "string", "pattern": "^https?://" },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 536870912 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

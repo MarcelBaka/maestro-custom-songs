@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:" />
+  <title>Maestro Custom Songs</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>Maestro Custom Songs</h1>
+    <nav>
+      <button data-tab="editor" class="active">Edytor beatmap</button>
+      <button data-tab="mods">Menedżer modów</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-editor" class="tab active">
+      <div class="toolbar">
+        <button id="btn-new">Nowy</button>
+        <button id="btn-open">Otwórz…</button>
+        <button id="btn-save" title="Ctrl+S">Zapisz</button>
+        <button id="btn-saveas">Zapisz jako…</button>
+        <span class="sep"></span>
+        <button id="btn-audio">Importuj audio (OGG/MP3/WAV)…</button>
+        <span id="audio-name" class="muted">brak audio</span>
+      </div>
+
+      <div class="toolbar">
+        <button id="btn-play" title="Spacja">▶ Odtwórz</button>
+        <button id="btn-stop">■ Stop</button>
+        <span id="position" class="mono">0:00.00</span>
+        <label><input type="checkbox" id="chk-metronome" /> Metronom (M)</label>
+        <label><input type="checkbox" id="chk-hitsound" checked /> Hitsound</label>
+        <span class="sep"></span>
+        <label>BPM <input id="bpm" type="number" min="20" max="400" step="0.01" /></label>
+        <label>Offset ms <input id="offset" type="number" min="-10000" max="10000" step="1" /></label>
+        <label>Snap <select id="snap"></select></label>
+        <span class="sep"></span>
+        <button id="btn-undo" title="Ctrl+Z">↶ Cofnij</button>
+        <button id="btn-redo" title="Ctrl+Y">↷ Ponów</button>
+      </div>
+
+      <canvas id="timeline"></canvas>
+      <p class="hint">Klik w tor: nuta tap · Alt+klik: hold · prawy klik: usuń · klik w waveform: przewiń · kółko: przesuń · Ctrl+kółko: powiększ</p>
+
+      <div class="columns">
+        <fieldset>
+          <legend>Utwór</legend>
+          <label>ID <input id="meta-id" /></label>
+          <label>Tytuł <input id="meta-title" /></label>
+          <label>Artysta <input id="meta-artist" /></label>
+          <label>Autor mapy <input id="meta-mapper" /></label>
+          <label>Wersja <input id="meta-version" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Poziom trudności</legend>
+          <label>Poziom <select id="difficulty"></select></label>
+          <label>Trudność (1–20) <input id="diff-level" type="number" min="1" max="20" /></label>
+          <label>Nowy poziom <input id="new-diff-id" placeholder="np. hard" /></label>
+          <button id="btn-add-diff">Dodaj poziom</button>
+        </fieldset>
+        <fieldset class="grow">
+          <legend>Walidacja i eksport</legend>
+          <p id="export-state"></p>
+          <ul id="issues"></ul>
+          <button id="btn-export">Eksportuj ZIP z audio…</button>
+          <button id="btn-export-noaudio">Eksportuj ZIP bez audio…</button>
+        </fieldset>
+      </div>
+    </section>
+
+    <section id="tab-mods" class="tab">
+      <fieldset>
+        <legend>Ustawienia</legend>
+        <p>Folder CustomSongs: <code id="songs-root"></code> <button id="btn-songs-root">Zmień…</button></p>
+        <p><label>Indeks (index.json) <input id="index-url" class="wide" placeholder="https://raw.githubusercontent.com/&lt;owner&gt;/&lt;repo&gt;/main/index.json" /></label>
+          <button id="btn-save-index-url">Zapisz</button></p>
+      </fieldset>
+
+      <div class="toolbar">
+        <input id="mods-search" type="search" placeholder="Szukaj: tytuł, artysta, autor mapy, tag…" class="wide" />
+        <button id="btn-refresh-index">Odśwież indeks</button>
+        <button id="btn-install-zip">Instaluj z pliku ZIP…</button>
+        <span id="index-status" class="muted"></span>
+      </div>
+
+      <h2>Dostępne utwory</h2>
+      <table>
+        <thead><tr><th>Tytuł</th><th>Artysta</th><th>Mapa</th><th>Wersja</th><th></th></tr></thead>
+        <tbody id="index-rows"></tbody>
+      </table>
+
+      <h2>Zainstalowane</h2>
+      <table>
+        <thead><tr><th>Tytuł</th><th>ID</th><th>Wersja</th><th>Stan</th><th></th></tr></thead>
+        <tbody id="installed-rows"></tbody>
+      </table>
+      <p id="installed-empty" class="muted">Brak zainstalowanych utworów.</p>
+    </section>
+  </main>
+  <div id="toasts"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>

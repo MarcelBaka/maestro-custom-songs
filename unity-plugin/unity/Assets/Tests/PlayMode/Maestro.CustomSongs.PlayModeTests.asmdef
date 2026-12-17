@@ -1,0 +1,9 @@
+{
+  "name": "Maestro.CustomSongs.PlayModeTests",
+  "references": ["Maestro.CustomSongs", "Maestro.CustomSongs.Unity", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "optionalUnityReferences": [],
+  "precompiledReferences": ["nunit.framework.dll"],
+  "overrideReferences": true,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+  "autoReferenced": false
+}

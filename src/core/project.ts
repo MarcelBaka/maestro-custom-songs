@@ -1,0 +1,78 @@
+import type { Note, Timing } from "./types";
+
+export const PROJECT_EXTENSION = ".mcsproj";
+
+export interface ProjectDifficulty {
+  id: string;
+  name: string;
+  level: number;
+  notes: Note[];
+}
+
+export interface ProjectFile {
+  formatVersion: 1;
+  meta: {
+    id: string;
+    title: string;
+    artist: string;
+    mapper: string;
+    version: string;
+    description?: string;
+    tags?: string[];
+  };
+  audio: {
+    /** Relative to the project file when possible, otherwise absolute. */
+    path: string;
+    durationMs: number;
+    sha256: string;
+  } | null;
+  timing: Timing;
+  difficulties: ProjectDifficulty[];
+}
+
+export function newProject(): ProjectFile {
+  return {
+    formatVersion: 1,
+    meta: { id: "my-song", title: "Nowy utwór", artist: "Nieznany", mapper: "Ja", version: "1.0.0" },
+    audio: null,
+    timing: { bpm: 120, offsetMs: 0, snap: 4 },
+    difficulties: [{ id: "normal", name: "Normal", level: 5, notes: [] }],
+  };
+}
+
+export function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort((a, b) => a.t - b.t || a.lane - b.lane);
+}
+
+/** Stable, human-diffable serialization: notes sorted, 2-space indent, trailing newline. */
+export function serializeProject(p: ProjectFile): string {
+  const copy: ProjectFile = {
+    ...p,
+    difficulties: p.difficulties.map((d) => ({ ...d, notes: sortNotes(d.notes) })),
+  };
+  return JSON.stringify(copy, null, 2) + "\n";
+}
+
+export function parseProject(text: string): ProjectFile {
+  const p = JSON.parse(text) as ProjectFile;
+  if (p.formatVersion !== 1 || !p.meta || !p.timing || !Array.isArray(p.difficulties)) {
+    throw new Error("Nieobsługiwany lub uszkodzony plik projektu");
+  }
+  return p;
+}
+
+/** Time in ms of a snap tick index for the given timing. */
+export function tickToMs(timing: Timing, tick: number): number {
+  return timing.offsetMs + (tick * 60000) / timing.bpm / timing.snap;
+}
+
+/** Nearest snap tick for a time in ms, returned as integer ms (what is stored in beatmaps). */
+export function snapMs(timing: Timing, ms: number): number {
+  const tickLen = 60000 / timing.bpm / timing.snap;
+  const tick = Math.round((ms - timing.offsetMs) / tickLen);
+  return Math.max(0, Math.round(timing.offsetMs + tick * tickLen));
+}
+
+export function snapLengthMs(timing: Timing): number {
+  return Math.round(60000 / timing.bpm / timing.snap);
+}
