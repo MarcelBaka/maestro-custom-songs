@@ -1,7 +1,7 @@
 # Maestro Custom Songs — specyfikacja
 
-Status: wersja robocza 1.2 (2026-12-17). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
-(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27. 1.2 doprecyzowuje plan M-UE: PAK jako kandydat pierwszego wyboru, UE4SS opcjonalnie.
+Status: wersja robocza 1.3 (2026-12-18). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
+(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27. 1.2 doprecyzowuje plan M-UE: PAK jako kandydat pierwszego wyboru, UE4SS opcjonalnie. 1.3 opisuje zaimplementowany adapter i instalację w grze (§7, §7.1).
 Każda decyzja dopisana tutaj, a niezawarta w poleceniu, jest oznaczona **[decyzja]**.
 
 ## 1. Cel
@@ -126,12 +126,21 @@ Stan rozpoznania (szczegóły i dowody: `unity-plugin/docs/game-builds.md`): bui
 
 - Interfejs `IGameAdapter`; domyślny i jedyny aktywny adapter to `NullGameAdapter` — niczego w grze nie modyfikuje.
 - Rejestr zweryfikowanych buildów (`GameBuildRegistry`) jest pusty; patch może być aktywny wyłącznie dla wpisu z SHA-256 pliku wykonywalnego, silnikiem, loaderem z wersją i potwierdzonymi sygnaturami. Dla Unreal `GameAdapterFactory` zawsze zwraca `NullGameAdapter`.
-- **Kamień milowy M-UE: adapter Unreal** (otwarty, integracja niezweryfikowana w grze). Szczegółowa instrukcja dla Claude Code, źródła, kolejność prac i kryteria akceptacji: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md) **[decyzja]**.
+- **Kamień milowy M-UE: adapter Unreal** (otwarty, integracja niezweryfikowana w grze; etapy A–C i E zaimplementowane 2026-12-18, etap D — test VR — oczekuje, zob. RAPORT.md). Szczegółowa instrukcja dla Claude Code, źródła, kolejność prac i kryteria akceptacji: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md) **[decyzja]**.
   1. rozpocząć od read-only analizy PAK i zasobów aktualnego buildu; wcześniejszy mod społecznościowy raportuje działanie PAK z dodatkowymi utworami, lecz nie potwierdza zgodności z 27226664. Preferować osobny lokalny adapter PAK, UE4SS rozważyć do diagnostyki lub późniejszej rejestracji runtime;
   2. ustalić kontrakt gry — jak gra reprezentuje utwór, poziom i nuty (gesty dyrygenckie) — i potwierdzić strukturę zasobów lub rzeczywiste punkty wpięcia, jeśli potrzebne;
   3. dopiero potem zdefiniować **odwzorowanie** `lane`/`type`/`durationMs` z `beatmap.json` na gesty gry **[decyzja odłożona: bez kontraktu gry nie zgadujemy]**; odwzorowanie jest warstwą adaptera i nie zmienia formatów z §2;
   4. test akceptacyjny w goglach Windows PCVR: syntetyczna paczka zainstalowana przez menedżer **pojawia się w menu Maestro i da się ją uruchomić**. Dopiero ten wynik zamyka M-UE.
+- **Stan implementacji (2026-12-18):** moduł `unreal-adapter/` buduje z zainstalowanych utworów jedną paczkę `MaestroCustomSongs_P.pak` (zasoby pod `/Game/Mods/MaestroCustomSongs/<MCS_id>/` + nakładka podstawowego `DA_Tracks` z zachowaniem wszystkich oryginalnych wpisów), waliduje ją offline i instaluje opt-in do `Content/Paks/~mods` (§7.1). Mapowanie: lane 0=Down, 1=Left, 2=Right, 3=Up na `EScoreToken` (wartości odczytane z refleksji gry); `hold` nieobsługiwany i zgłaszany; odliczanie 4 uderzenia; audio OGG Vorbis 48 kHz stereo z ciszą odliczania. Build 27226664 ma status `COMPATIBLE_STATIC`, nie `IN_GAME_VERIFIED`.
 - Wymagane do testu: właściwy build gry, Windows PCVR (gogle + SteamVR/OpenXR) i zgoda na modyfikację lokalnej instalacji. Nie omijać zabezpieczeń. Formatów §2, oryginalnych PAK/EXE i referencyjnego runtime Unity nie zmieniać w ramach adaptera. Weryfikacja statyczna i generowanie PAK nie zamykają M-UE.
+
+### 7.1 Instalacja w grze
+
+- Zapisywany i usuwany jest wyłącznie plik `~mods/MaestroCustomSongs_P.pak`, którego SHA-256 zgadza się z paragonem w danych aplikacji. Obcy plik o tej nazwie (`FOREIGN`) lub zmieniony poza aplikacją (`MODIFIED`) nie jest nadpisywany ani usuwany. `pakchunk*.pak` i inne mody nigdy nie są zmieniane.
+- Instalacja jest blokowana, gdy gra działa (`E_GAME_RUNNING`), build EXE nie ma profilu (`E_INCOMPATIBLE_BUILD`), paczka nie przechodzi walidacji (`E_PAK_INVALID`) albo inny mod nadpisuje `DA_Tracks` lub używa folderu moda (`E_MOD_CONFLICT`).
+- Podmiana: kopia do `~mods/*.mcs-new` → weryfikacja SHA-256 → dziennik → atomowy `rename`; odzyskiwanie przy każdej operacji; kopie zainstalowanych wersji (domyślnie 5) do przywracania i naprawy; kopia `SaveGames` przed pierwszą instalacją.
+- Zmiana EXE po aktualizacji gry: mod ma stan `INSTALLED_STALE`, instalacja jest zablokowana, usunięcie zawsze możliwe.
+- Budowanie wyklucza utwory niepoprawne, bez audio, wyłączone lub nieobsługiwane (hold, >3 nuty naraz) z podaniem powodu; pozostałe trafiają do paczki. Zmiana utworów oznacza paczkę do przebudowy; przebudowa może być automatyczna, instalacja — nigdy.
 
 ## 8. Definition of Done
 
@@ -153,3 +162,4 @@ Stan rozpoznania (szczegóły i dowody: `unity-plugin/docs/game-builds.md`): bui
 | D14 | Aktualizacja do wersji bez audio nigdy nie zostawia utworu bez grywalnego audio (§5.4), także po anulowaniu lub przerwaniu | 3 |
 | D15 | Własność i zatwierdzenie pod wspólną blokadą; odświeżanie listy tylko czyta | 3 |
 | D16 | Własny utwór pojawia się w menu Maestro i da się go uruchomić (adapter Unreal, test PCVR) | M-UE |
+| D17 | Paczka budowana i walidowana offline dla buildu 27226664; instalacja, aktualizacja, przywracanie, naprawa i usuwanie bezpieczne (§7.1) | M-UE |

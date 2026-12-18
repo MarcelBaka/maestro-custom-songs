@@ -1,6 +1,6 @@
 # Raport M-UE — integracja z Maestro (Unreal)
 
-Prowadzony zgodnie z [UNREAL_INTEGRATION.md](UNREAL_INTEGRATION.md). Każdy fakt jest oznaczony jako
+Prowadzony zgodnie z [UNREAL_INTEGRATION.md](UNREAL_INTEGRATION.md). Ostatnia aktualizacja: 2026-12-18. Każdy fakt jest oznaczony jako
 **confirmed-static** (odczytane z plików gry), **observed-runtime** (zaobserwowane w działającej grze), **hypothesis** albo **blocker**.
 Raport nie zawiera danych gry, tylko metadane (nazwy klas i pól, liczby, ścieżki, skróty).
 
@@ -88,10 +88,53 @@ Obserwacje z danych (**confirmed-static**, wartości liczbowe):
 - Utwory podstawowej gry są w `DA_Tracks`; DLC i wydarzenia mają własne katalogi (`DA_Tracks_Barbarian`, `_Magic`, `_Fate`, `_Classical`, `_Pirate`, `_Live`, `_Christmas`) podpięte przez `ContentPackage`.
 
 Hipotezy i blokery:
-- **hypothesis:** znaczenie wartości `Tokens` (Up=0, Down=1, Left=2, Right=3, DownLeft=4, DownRight=5 — z rozpoznania starszego buildu). Zakres wartości się zgadza, semantyka niepotwierdzona.
+- ~~hypothesis: znaczenie wartości `Tokens`~~ → **confirmed-static (2026-12-18)**, patrz „Uzupełnienie etapu A”.
 - **hypothesis / ryzyko:** `HashSignature` (32 znaki hex, różne dla każdego poziomu). Nie jest MD5 nazwy, ścieżki, tablicy `Beats`, danych chartu ani plików. Nieznane, czy gra go sprawdza. Generator **nie kopiuje** cudzej sygnatury; wpisuje własny skrót chartu. Jeśli gra odrzuci utwór, to jest pierwszy podejrzany.
 - **hypothesis:** dopisanie miękkiej referencji do nakładki `DA_Tracks` wystarczy, by utwór pojawił się w menu (tak raportuje projekt społeczności dla starszego buildu).
 - **ryzyko:** pola `LeaderboardTag` i `AchievementTag_FiveStars` łączą mapę z rankingami online i osiągnięciami. Generator ustawia je na pusty tag (`None`); trzeba potwierdzić w grze, że wynik custom nie trafia do rankingów.
+
+### Uzupełnienie etapu A (2026-12-18)
+
+Build zweryfikowany ponownie: Steam 27226664, ten sam SHA-256 EXE i archiwów.
+
+**Enumy gestów — confirmed-static.** Odczytane z tablic refleksji w `Maestro-Win64-Shipping.exe` (pary „wskaźnik na nazwę → wartość int64”, bez uruchamiania gry):
+
+| Enum | Wartości |
+|---|---|
+| `EScoreToken` | Up=0, Down=1, Left=2, Right=3, DownLeft=4, DownRight=5, Count=6 |
+| `EScoreTokenType` | Normal=0, Low=1, Accent=2, Count=3 |
+| `EDynamicsType` | Crescendo=0, Decrescendo=1, Sustain=2, Contain=3, Fermata=4, Cut=5, Count=6 |
+
+Wniosek: gesty to wyłącznie tokeny kierunku na uderzeniu; „Sustain” jest typem dynamiki sekcji orkiestry, nie gestem przytrzymania — nuty `hold` pozostają nieobsługiwane. Wyszukiwanie typów poziomu trudności (`EDifficulty`, `ETrackDifficulty`) nic nie dało — poziomy to po prostu pola `TrackAsset.Easy/Medium/Hard/Expert`.
+
+**Jak gra znajduje utwory — confirmed-static.**
+1. `Maestro/Config/DefaultGame.ini`: Asset Manager skanuje `/Game` w poszukiwaniu `PrimaryAssetType="ContentPackage"` (`/Script/MaestroMeta.ContentPackage`, `bIsEditorOnly=False`); EXE zawiera komunikat „No UContentPackage found !”.
+2. `ContentPackage` (`DA_Content_Maestro_Vanilla`; DLC: `DA_Content_<DLC>` z `DLCKey`, `bIsBasicContentSwitch`, `Order`) → `UnlockableLists`.
+3. `UnlockableList` (`DA_Unlockables`) importuje `TrackListAsset` `DA_Tracks` (oraz batuty, dłonie, kostiumy, sale).
+4. `DA_Tracks.TrackAssets` → `TrackAsset`.
+
+`AssetRegistry.bin` (5,8 MB) zawiera tylko zasoby gry (212 wystąpień `DA_Track_`, 0 ścieżek `/Game/Mods/`). Własny `ContentPackage` w modzie nie byłby więc znaleziony przez skan (brak wpisu w rejestrze), a katalogi DLC są powiązane z uprawnieniami (`DLCKey`) — dlatego paczka **nadpisuje podstawowy `DA_Tracks`** (wszystkie wpisy zachowane) i niczego nie dodaje do DLC ani odblokowań. To ta sama metoda, którą społeczność opisała dla starszego buildu; dla 27226664 montowanie i odczyt nakładki pozostają **NOT_TESTED_IN_GAME**.
+
+**OrchestraScoreAsset — confirmed-static.** `MusiciansScoreAssets: Map<Name, Object>` (14 instrumentów) → `WindScoreAsset` / `StringScoreAsset` / `PercussionScoreAsset` (`/Script/MaestroAnimation`) z krzywymi `CursorCurve`, `PitchCurve`, `IdleCurve`, `LookAtCurve` (CurveFloat). Zapis bajt w bajt: 48/48 po dodaniu obsługi `MapProperty`. Krzywe są zgrane z muzyką konkretnego utworu; ich semantyki nie znamy — generator nie wymyśla animacji (tryby: `reference`, `copy`, `idle`).
+
+**Tekstury — confirmed-static.** Okładki albumów: `Texture2D` `PF_DXT1` 1024×1024; karty kompozytorów: `PF_B8G8R8A8`, 1 mipmapa w `.uexp`, `NeverStream`, `TEXTUREGROUP_UI`. Odbudowa karty z jej własnymi pikselami daje identyczne bajty (weryfikuje `SkipOffset` i offset danych mipmapy).
+
+### Porównanie z dokumentacją społeczności (ScarVite/Maestro-Mods @ f629676)
+
+| Temat | Starszy build (2026-08-10, wg autora) | Build 27226664 (zmierzone lokalnie) |
+|---|---|---|
+| Silnik / PAK | UE 4.27.2, PAK v11, bez szyfrowania i `.sig` | UE 4.27 (patch nieznany), PAK v11, bez szyfrowania, `.sig`, IoStore |
+| Kompresja | — | Zlib (bez Oodle) |
+| Łańcuch katalogu | `DA_Content_Maestro_Vanilla → DA_Unlockables → DA_Tracks → DA_Track_*` | to samo + skan Asset Managera `ContentPackage` (confirmed-static) |
+| `TrackAsset` poziomy | miękkie ścieżki | **twarde** importy (`ObjectProperty`) |
+| `NumInitialBeatsToSkip` | 8 | 4 lub 8 zależnie od utworu |
+| `EScoreToken` | Up..DownRight = 0..5 | potwierdzone z refleksji EXE |
+| `HashSignature` | znaczenie niepotwierdzone | jw.; nie jest MD5 nazwy/ścieżki/Beats/chartu |
+| Właściwości | — | z tagami (bez `.usmap`) |
+| `MaestroMapAsset` | Score, FlatScreenScore, OrchestraScore, Key, ScoringKey | + `CachedDuration`, `LeaderboardTag`, `AchievementTag_FiveStars`, `bIsReleased`, `bUnlockedByDefault(_Switch)` |
+| Montowanie `~mods/*_P.pak` | działa (test autora) | **niesprawdzone** |
+
+Kod projektu społeczności nie był kopiowany — implementacja jest własna (czytnik/pisarz PAK i pakietów w `unreal-adapter/src/pak/`).
 
 **DoD A:** spełnione dla części statycznej — powtarzalny raport, struktura katalogu potwierdzona statycznie, lista zależności, brak ingerencji w instalację. Montowanie dodatkowych PAK: **NOT_TESTED_IN_GAME**.
 
@@ -102,7 +145,7 @@ Moduły w `unreal-adapter/src/`: `package-reader.ts` (walidacja paczki tym samym
 - Czas: `t` z beatmapy to ms od początku pliku audio (edytor już wlicza `offsetMs` przy przyciąganiu) — **offset nie jest doliczany drugi raz**; offset przesuwa tylko siatkę uderzeń. Czas gestu w grze = `leadIn + t/1000`, `leadIn` = `NumInitialBeatsToSkip` × 60/BPM (4 uderzenia).
 - `Beats` = count-in + siatka utworu + dokładny czas każdej nuty → błąd kwantyzacji 0 (test < 1 µs), wartości float32, ściśle rosnące.
 - Nuty w tej samej chwili → jeden `ScoreBeat` z kilkoma tokenami (gra używa 1–3). Więcej niż 3, duplikat toru, `hold` → jawny błąd z listą nut; nic nie jest gubione po cichu.
-- Profil `maestro-27226664-hypothesis-v1`: lane 0=Down(1), 1=Left(2), 2=Right(3), 3=Up(0); status **hypothesis**.
+- Profil `maestro-27226664-hypothesis-v1`: lane 0=Down(1), 1=Left(2), 2=Right(3), 3=Up(0); status **hypothesis**. Zastąpiony 2026-12-18 przez `maestro-27226664-v2` (to samo mapowanie torów, wartości tokenów potwierdzone z refleksji EXE, status `tokens-confirmed-static`).
 - Audio: ffmpeg → Ogg Vorbis 48 kHz stereo z ciszą count-in i 2 s ciszy na końcu; wynik sprawdzany parserem Ogg (kanały, częstotliwość, liczba próbek).
 
 Testy: `unreal-adapter/tests/stage-b.test.ts` — 20 PASS (bez gry, w CI).
@@ -134,23 +177,28 @@ npm run unreal:build -- "D:\Steam\steamapps\common\Maestro" out/mcs_test_001-1.0
 | Pole | Wartość |
 |---|---|
 | ZIP | `out/mcs_test_001-1.0.0.zip`, SHA-256 `76e3026d618f10e504767ac8280bb7f66bf2c828425a8354ef326c5e9e3c2ea5`, 37 nut |
-| PAK | `out/unreal-build/MaestroCustomSongs_P.pak`, SHA-256 `224c8ae4cfa67615895ceaa600825eb7ba9baeb333be3420d83d5fb855644736`, 210 569 B, 14 plików / 7 pakietów |
-| Walidacja | 0 błędów; ostrzeżenia: profil gestów to hipoteza; NOT_TESTED_IN_GAME |
-| Raport | `out/unreal-build/build-report.json` (niecommitowany) |
-| Powtarzalność | dwa budowania → identyczny SHA-256 PAK (test) |
+| PAK | `out/unreal-build/MaestroCustomSongs_P.pak`, SHA-256 `879d3f94d041eff8e31faab2a093a7c1f0a8cddf14fd45edb1e5756ef286626c`, 1 260 944 B, 16 plików / 8 pakietów (SoundWave, SoundCue, 2× ScoreAsset, MaestroMapAsset, TrackAsset, Texture2D okładki, nakładka `DA_Tracks`) |
+| Walidacja | 0 błędów; ostrzeżenia: profil gestów `tokens-confirmed-static`; NOT_TESTED_IN_GAME |
+| Powtarzalność | ten sam SHA-256 z wiersza poleceń, z aplikacji (proces roboczy) i z innej ścieżki roboczej |
+| Odwołania do gry | dźwiękowa infrastruktura (tłumienie, klasa, submix), orkiestra i animacje Dvořáka, analiza głośności, tabela tekstów |
 
-Testy: `unreal-adapter/tests/stage-c.test.ts` + `pak-writer.test.ts` — bez gry 6 PASS (w CI), z `MAESTRO_INSTALL_DIR` dodatkowo 4 PASS (budowanie 2 utworów, powtarzalność, walidator odrzuca plik poza modem i okrojony katalog, odmowa nut hold).
+Uzupełnienia 2026-12-18: własna okładka (`Texture2D` BGRA 512×512 z obrazu paczki przez ffmpeg albo proceduralna), tryby orkiestry (`reference` domyślnie, `copy`, `idle`), wejście OGG/MP3/WAV, walidacja tekstur.
 
-Ryzyka: `HashSignature` (niezrozumiane pole — jeśli gra je weryfikuje, utwór może zostać odrzucony), montowanie `~mods` w tym buildzie, animacje orkiestry i analiza głośności pochodzą z innego utworu (nie zsynchronizują się z naszym dźwiękiem), kolizja z innymi modami nadpisującymi `DA_Tracks`.
+Ryzyka: `HashSignature`, montowanie `~mods` w tym buildzie, animacje orkiestry z innego utworu, kolizja z innymi modami nadpisującymi `DA_Tracks` (wykrywana i blokowana przez instalator).
 
-Rollback: usunięcie `~mods\MaestroCustomSongs_P.pak`; oryginalne archiwa nie są zmieniane.
+**DoD C:** spełnione. Stan: **NOT_TESTED_IN_GAME**.
 
-**DoD C:** spełnione — syntetyczny ZIP → zwalidowane zasoby → PAK w katalogu testowym, powtarzalny raport z odciskiem i skrótem. Stan: **NOT_TESTED_IN_GAME**.
+## Etap D — przygotowany, czeka na sesję VR
 
-## Etap D — przygotowany, nie wykonany
+[VR_TEST_GUIDE.md](VR_TEST_GUIDE.md): 12 kryteriów akceptacji, instalacja z aplikacji lub ręczna, wycofanie, diagnostyka przed/po. Do folderu gry nic nie zostało skopiowane — instalacja wymaga zgody i wykonuje ją użytkownik (przycisk **Install to Maestro**).
 
-Instrukcja i lista kontrolna: [vr-test-mcs_test_001.md](vr-test-mcs_test_001.md). Właściciel: użytkownik (Windows PCVR). Do folderu gry nic nie zostało skopiowane.
+## Etap E — integracja z aplikacją (2026-12-18)
 
-## Etap E — nierozpoczęty
+Kod: `unreal-adapter/src/steam.ts`, `game-installer.ts`, `song-builder.ts`, `song-states.ts`, `diagnostics.ts`, `event-log.ts`; `src/main/game-integration.ts`, `src/main/unreal-worker.ts`; zakładka **Maestro (VR)** (`src/renderer/game.ts`).
 
-Wymaga wyniku D.
+- Wykrywanie gry: rejestr Steam → `libraryfolders.vdf` → `appmanifest_2701700.acf`; na tym komputerze: `D:\Steam\steamapps\common\Maestro`, build 27226664.
+- Instalacja do `Content\Paks\~mods\MaestroCustomSongs_P.pak`: tylko nasz plik (SHA-256 vs paragon w danych aplikacji), odmowa przy działającej grze, nieznanym buildzie, nieważnej paczce, obcym/zmienionym pliku i konflikcie `DA_Tracks`; kopia → weryfikacja → atomowy `rename`, dziennik transakcji, kopie poprzednich wersji (5), kopia `SaveGames` przed pierwszą instalacją, naprawa i przywracanie.
+- Aplikacja: przyciski Detect Game, Install to Maestro, Rebuild Custom Songs, Launch Maestro (Steam), Repair Installation, Remove Custom Songs Mod, View Logs, przywracanie, diagnostyka; stany utworów (NOT_SUPPORTED, NEEDS_AUDIO, DISABLED, PENDING_BUILD, BUILD_FAILED, BUILT, DEPLOYED, IN_GAME_VERIFIED); włączanie/wyłączanie utworów; automatyczna przebudowa po zmianach (bez automatycznej instalacji); postęp budowania.
+- Testy: `unreal-adapter/tests/stage-e.test.ts` (19, bez danych gry), `assets-audio.test.ts` (10, w tym 3 z grą); test dymny Electrona renderuje zakładkę i wykonuje prawdziwe budowanie w odizolowanym katalogu danych.
+
+**DoD E:** spełnione poza testem w grze — instalacja/aktualizacja/usuwanie działają na sztucznej instalacji gry; ponowny test w aktualnym buildzie (VR) jest wymagany do zamknięcia M-UE.

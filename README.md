@@ -4,12 +4,21 @@ Edytor beatmap, menedżer modów i runtime referencyjny dla własnych utworów d
 
 ## Status integracji z grą
 
-Badany build Maestro (Steam app 2701700, build **27226664**) działa na **Unreal Engine 4.27** (PCVR, OpenXR/OpenVR) — szczegóły w [unity-plugin/docs/game-builds.md](unity-plugin/docs/game-builds.md).
+Badany build Maestro (Steam app 2701700, build **27226664**) działa na **Unreal Engine 4.27** (PCVR) — szczegóły w [docs/unreal-probe-report.md](docs/unreal-probe-report.md) i [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-- **Unity jest środowiskiem testowym**, nie celem integracji: scena referencyjna sprawdza, że paczki z `CustomSongs/` ładują się i grają względem zegara DSP.
-- Utwory **nie pojawiają się jeszcze w grze**. Działający adapter Unreal to osobny kamień milowy (SPEC §7, M-UE). Istnieje udokumentowana ścieżka PAK dla poprzedniego buildu Maestro; zgodność z 27226664 wymaga weryfikacji. Preferujemy analizę i generator PAK, a UE4SS tylko w razie potrzeby. Do czasu potwierdzenia aktywny jest wyłącznie `NullGameAdapter`; żadnych patchy.
-- **Następne zadanie dla Claude Code: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md)** — źródła, analiza buildu, adapter beatmap, PAK, test PCVR i integracja z menedżerem. Zacznij od etapu A.
-- Odwzorowanie torów/nut na gesty dyrygenckie zostanie ustalone dopiero po potwierdzeniu kontraktu gry. Formaty `song.json`, `*.beatmap.json`, `index.json` i projekty `.mcsproj` pozostają kompatybilne.
+- **Gotowe, niezweryfikowane w VR:** aplikacja buduje z zainstalowanych utworów paczkę `MaestroCustomSongs_P.pak` (własne zasoby UE 4.27: SoundWave, SoundCue, ScoreAsset, MaestroMapAsset, TrackAsset, okładka, nakładka katalogu `DA_Tracks`), waliduje ją offline i instaluje do `Content/Paks/~mods` gry — z kopiami, odzyskiwaniem i blokadą przy działającej grze. Oryginalne pliki gry nie są zmieniane.
+- **Do potwierdzenia w goglach:** czy gra montuje paczkę, pokazuje utwór i poprawnie go odtwarza — [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md). Do tego czasu integracja jest oznaczona jako eksperymentalna (`COMPATIBLE_STATIC`).
+- Mapowanie torów: lane 0=Down, 1=Left, 2=Right, 3=Up (wartości tokenów odczytane z gry). Nuty hold nie są obsługiwane (gra nie ma gestu przytrzymania) — budowanie zgłasza je zamiast gubić.
+- **Unity jest środowiskiem testowym** runtime, nie częścią gry; `NullGameAdapter` w C# pozostaje bez zmian.
+- Formaty `song.json`, `*.beatmap.json`, `index.json` i projekty `.mcsproj` są niezmienione.
+
+Postęp i wyniki testów: [RAPORT.md](RAPORT.md). Problemy: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## Maestro (VR) — szybki start
+
+1. **Menedżer modów:** zainstaluj utwory (z indeksu lub ZIP). Wymagany ffmpeg w PATH.
+2. **Maestro (VR):** **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (gra zamknięta) → **Launch Maestro**.
+3. Wycofanie: **Remove Custom Songs Mod**; problemy: **Repair Installation**, **View Logs**, **Zbierz diagnostykę**.
 
 ## Zasady menedżera
 
@@ -28,6 +37,8 @@ Badany build Maestro (Steam app 2701700, build **27226664**) działa na **Unreal
 | `unity-plugin/dotnet/` | projekt .NET tej biblioteki i testy xUnit |
 | `unity-plugin/unity/` | projekt Unity — środowisko testowe: scena referencyjna i testy PlayMode |
 | `unity-plugin/docs/game-builds.md` | rozpoznanie buildu gry (Etap 5) |
+| `unreal-adapter/` | adapter Unreal: czytnik/pisarz PAK i pakietów UE 4.27, konwersja beatmap i audio, generator zasobów, walidator, instalator gry, wykrywanie Steam |
+| `docs/` | plan M-UE, raport rozpoznania, przewodnik testu VR, zgodność, rozwiązywanie problemów |
 
 ## Uruchomienie
 
@@ -39,7 +50,12 @@ npm test                  # vitest: kontrakty, ZIP, eksport, menedżer, edycja
 npm run test:dotnet       # xUnit: walidator C#, biblioteka, harmonogram DSP, integracja
 npm run smoke             # Electron: dekodowanie i odtwarzanie OGG/MP3/WAV, waveform, metronom, cofanie
 npm run pipeline          # eksport → instalacja z lokalnego indeksu → dotnet → Unity PlayMode
+npm run unreal:probe -- "D:\Steam\steamapps\common\Maestro"            # rozpoznanie buildu gry (tylko odczyt)
+npm run unreal:test-song                                                 # syntetyczny utwór mcs_test_001
+npm run unreal:build -- "D:\Steam\steamapps\common\Maestro" out/mcs_test_001-1.0.0.zip   # PAK do out/unreal-build
 ```
+
+Testy adaptera na prawdziwych zasobach gry: ustaw `MAESTRO_INSTALL_DIR` przed `npm test` (bez tej zmiennej te testy są pomijane — tak działa CI).
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) uruchamia typecheck, testy i build desktopu oraz testy rdzenia C# na Windows.
 

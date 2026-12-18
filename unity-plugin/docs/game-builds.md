@@ -48,6 +48,7 @@ Szczegóły i polecenie do powtórzenia: [docs/unreal-probe-report.md](../../doc
 - Pakiety z **właściwościami z tagami** — zasoby czytelne i zapisywalne bez mapowań.
 - Struktura katalogu jak w starszym buildzie: `DA_Tracks` (TrackListAsset, 22 utwory) → `DA_Track_*` (TrackAsset) → `Map_*` (MaestroMapAsset) → `Score_*` (ScoreAsset) → `*_Cue` (SoundCue) → SoundWave (OGG inline, 48 kHz stereo).
 - Montowanie dodatkowego PAK i rozgrywka: **niezweryfikowane w grze**. Wpis kompatybilności pozostaje pusty.
+- 2026-12-18: wartości `EScoreToken`/`EScoreTokenType`/`EDynamicsType` odczytane z refleksji EXE; łańcuch katalogu `ContentPackage → UnlockableList → DA_Tracks` potwierdzony statycznie. Adapter Unreal (`unreal-adapter/`) ma profil `maestro-27226664-v2` (`COMPATIBLE_STATIC`). Unity/`NullGameAdapter` bez zmian — dotyczą środowiska testowego, nie gry.
 
 **Dalszy plan M-UE** — [instrukcja techniczna dla Claude Code](../../docs/UNREAL_INTEGRATION.md):
 
