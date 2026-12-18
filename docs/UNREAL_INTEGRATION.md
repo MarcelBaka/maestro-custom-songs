@@ -2,6 +2,8 @@
 
 Data: 2026-12-17. Status: **OPEN — ścieżka PAK udokumentowana dla wcześniejszego buildu; aktualny build niezweryfikowany w VR**.
 
+> **Stan realizacji (2026-12-18):** etapy A, B, C i E zaimplementowane i przetestowane offline; etap D (test VR) przygotowany i oczekuje na sesję w goglach — [VR_TEST_GUIDE.md](VR_TEST_GUIDE.md). Ustalenia: [unreal-probe-report.md](unreal-probe-report.md), postęp: [../RAPORT.md](../RAPORT.md). Odstępstwa od proponowanej struktury modułów: `pak-builder.ts` sam zapisuje PAK (własny pisarz v11 zamiast repak), dodatkowo `asset-generator.ts`, `texture-generator.ts`, `game-installer.ts`, `steam.ts`, `song-builder.ts`, `song-states.ts`. Narzędzia repak/FModel/UModel/UE4SS nie były potrzebne — nie zostały pobrane.
+
 ## 0. Zadanie dla Claude Code
 
 Kontynuuj istniejący projekt, nie rozpoczynaj go od nowa. Przeczytaj najpierw [SPEC.md](../SPEC.md), [README.md](../README.md), [game-builds.md](../unity-plugin/docs/game-builds.md), schematy w `schemas/` i aktualny kod menedżera. Sprawdź bieżący stan gałęzi, istniejące testy oraz ewentualne zmiany użytkownika. Nie resetuj ani nie nadpisuj jego pracy.
