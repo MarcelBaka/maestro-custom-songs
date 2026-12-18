@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { convertForGame } from "./audio-converter";
-import { GAME_SLOTS, generateSong, type GameSlot, type GeneratedSong, type OrchestraMode, type SongForGame } from "./asset-generator";
+import { assetNameFor, GAME_SLOTS, generateSong, type GameSlot, type GeneratedSong, type OrchestraMode, type SongForGame } from "./asset-generator";
 import { buildCatalogOverlay } from "./catalog-builder";
 import { convertChart, type ChartIR } from "./chart-converter";
 import { GameAssets } from "./game-assets";
@@ -84,16 +84,20 @@ export function buildCustomSongsPak(opts: {
       if (ids.has(s.manifest.id)) throw new Error(`song ${s.manifest.id} given twice`);
       ids.add(s.manifest.id);
     }
+    // asset-name collisions are detected before any work (ids differing only in punctuation/case)
+    const assetNames = new Map<string, string>();
+    for (const s of inputs) {
+      const a = assetNameFor(s.manifest.id).toLowerCase();
+      if (assetNames.has(a)) throw new Error(`songs ${assetNames.get(a)} and ${s.manifest.id} map to the same asset name ${a}`);
+      assetNames.set(a, s.manifest.id);
+    }
     const generated: GeneratedSong[] = [];
-    const assetNames = new Set<string>();
     const total = inputs.length + 2;
     let done = 0;
     for (const input of inputs) {
       opts.onProgress?.(`audio + assets: ${input.manifest.id}`, done, total);
       const gs = generateSong(g, songForGame(input, opts.profile, work, opts.ffmpeg, opts.orchestra));
       done++;
-      if (assetNames.has(gs.assetName.toLowerCase())) throw new Error(`two songs map to the same asset name ${gs.assetName}`);
-      assetNames.add(gs.assetName.toLowerCase());
       generated.push(gs);
     }
     opts.onProgress?.("catalog overlay", done, total);
