@@ -92,7 +92,7 @@ export class Editor {
     if (keepNotes) this.edit(set);
     else set(this.project);
     this.view = { startMs: -200, pxPerMs: Math.min(1, Math.max(0.05, (this.canvas.clientWidth - 60) / Math.max(1, durationMs + 400))) };
-    $("#audio-name").textContent = `${a.name} · ${buf.numberOfChannels} kan. · ${buf.sampleRate} Hz · ${fmt(durationMs)}`;
+    $("#audio-name").textContent = `${a.name} · ${buf.numberOfChannels} ch · ${buf.sampleRate} Hz · ${fmt(durationMs)}`;
     this.refreshButtons();
   }
 
@@ -100,7 +100,7 @@ export class Editor {
 
   private bindToolbar(): void {
     $("#btn-new").onclick = () => {
-      if (this.dirty && !confirm("Porzucić niezapisane zmiany?")) return;
+      if (this.dirty && !confirm("Discard unsaved changes?")) return;
       this.engine.stop();
       this.project = newProject();
       this.projectPath = null;
@@ -109,7 +109,7 @@ export class Editor {
       this.engine.buffer = null;
       this.history.clear();
       this.dirty = false;
-      $("#audio-name").textContent = "brak audio";
+      $("#audio-name").textContent = "no audio";
       this.syncForm();
       this.scheduleValidation();
     };
@@ -119,9 +119,9 @@ export class Editor {
       if (r.value) {
         try {
           await this.loadAudio(r.value);
-          toast(`Zaimportowano ${r.value.name}`);
+          toast(`Imported ${r.value.name}`);
         } catch (e) {
-          toast(`Nie można zdekodować audio: ${(e as Error).message}`, "error");
+          toast(`Cannot decode audio: ${(e as Error).message}`, "error");
         }
       }
     };
@@ -137,11 +137,11 @@ export class Editor {
       this.peaks = null;
       this.audioPath = null;
       if (r.value.audio) await this.loadAudio(r.value.audio, false);
-      else toast("Nie znaleziono pliku audio projektu — zaimportuj go ponownie", "warn");
+      else toast("The project's audio file was not found — import it again", "warn");
       this.dirty = false;
       this.syncForm();
       this.scheduleValidation();
-      toast(`Otwarto ${r.value.path}`);
+      toast(`Opened ${r.value.path}`);
     };
     const save = async (saveAs: boolean) => {
       const r = await window.mcs.saveProject(this.project, this.projectPath, this.audioPath, saveAs);
@@ -150,7 +150,7 @@ export class Editor {
       this.projectPath = r.value.path;
       if (this.project.audio && r.value.project.audio) this.project.audio.sha256 = r.value.project.audio.sha256;
       this.dirty = false;
-      toast(`Zapisano ${r.value.path}`);
+      toast(`Saved ${r.value.path}`);
     };
     $("#btn-save").onclick = () => save(false);
     $("#btn-saveas").onclick = () => save(true);
@@ -189,9 +189,9 @@ export class Editor {
     $("#btn-add-diff").onclick = () => {
       const input = $<HTMLInputElement>("#new-diff-id");
       const id = input.value.trim().toLowerCase();
-      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) return toast("Identyfikator: małe litery, cyfry i myślniki", "error");
+      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) return toast("Id: lowercase letters, digits and hyphens", "error");
       input.value = "";
-      if (this.project.difficulties.some((d) => d.id === id)) return toast("Taki poziom już istnieje", "error");
+      if (this.project.difficulties.some((d) => d.id === id)) return toast("That difficulty already exists", "error");
       this.edit((p) => p.difficulties.push({ id, name: id[0]!.toUpperCase() + id.slice(1), level: 5, notes: [] }));
       this.diffIndex = this.project.difficulties.length - 1;
       this.syncForm();
@@ -201,25 +201,25 @@ export class Editor {
   }
 
   private async export(includeAudio: boolean): Promise<void> {
-    if (!this.audioPath) return toast("Najpierw zaimportuj audio", "error");
+    if (!this.audioPath) return toast("Import audio first", "error");
     const r = await window.mcs.exportZip(this.project, this.audioPath, includeAudio);
     if (!r.ok) {
       this.issues = r.issues ?? [];
       this.renderIssues();
-      return toast(`Eksport zablokowany: ${r.issues?.length ? `${r.issues.length} błąd(y) walidacji` : r.error}`, "error");
+      return toast(`Export blocked: ${r.issues?.length ? `${r.issues.length} validation error(s)` : r.error}`, "error");
     }
-    if (r.value) toast(`Wyeksportowano ${r.value.fileName}`);
+    if (r.value) toast(`Exported ${r.value.fileName}`);
   }
 
   togglePlay(): void {
-    if (!this.engine.buffer) return toast("Najpierw zaimportuj audio", "warn");
+    if (!this.engine.buffer) return toast("Import audio first", "warn");
     if (this.engine.playing) this.engine.pause();
     else void this.engine.play();
     this.refreshButtons();
   }
 
   private refreshButtons(): void {
-    $("#btn-play").textContent = this.engine.playing ? "⏸ Pauza" : "▶ Odtwórz";
+    $("#btn-play").textContent = this.engine.playing ? "⏸ Pause" : "▶ Play";
   }
 
   // ------------------------------------------------------------ form sync
@@ -254,7 +254,7 @@ export class Editor {
   private renderIssues(): void {
     const box = $("#issues");
     const ok = this.issues.length === 0;
-    $("#export-state").textContent = ok ? "✓ gotowe do eksportu" : `✗ ${this.issues.length} problem(ów) blokuje eksport`;
+    $("#export-state").textContent = ok ? "✓ ready to export" : `✗ ${this.issues.length} problem(s) block the export`;
     $("#export-state").className = ok ? "ok" : "bad";
     box.replaceChildren(...this.issues.slice(0, 50).map((i) => el("li", {}, `${i.code} · ${i.path} · ${i.message}`)));
     for (const id of ["#btn-export", "#btn-export-noaudio"]) $<HTMLButtonElement>(id).disabled = !ok;
@@ -295,7 +295,7 @@ export class Editor {
         this.engine.seek(Math.max(0, ms));
         return;
       }
-      if (!this.project.audio) return toast("Najpierw zaimportuj audio", "warn");
+      if (!this.project.audio) return toast("Import audio first", "warn");
       const tol = 8 / this.view.pxPerMs;
       if (e.button === 2) {
         const before = this.notes;

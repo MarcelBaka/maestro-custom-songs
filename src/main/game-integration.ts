@@ -149,7 +149,7 @@ export function registerGameIpc(d: Deps) {
 
   ipcMain.handle("game:chooseFolder", () =>
     guard(async () => {
-      const r = await dialog.showOpenDialog(d.win()!, { properties: ["openDirectory"], title: "Wskaż folder Maestro (…\\steamapps\\common\\Maestro)" });
+      const r = await dialog.showOpenDialog(d.win()!, { properties: ["openDirectory"], title: "Choose the Maestro folder (…\\steamapps\\common\\Maestro)" });
       if (r.canceled || !r.filePaths[0]) return null;
       if (!existsSync(resolveLayout(r.filePaths[0]).exe)) throw new GameInstallError("E_GAME_NOT_FOUND", "this folder does not contain Maestro (WindowsNoEditor\\Maestro\\Binaries\\Win64\\Maestro-Win64-Shipping.exe)");
       d.saveSettings({ ...d.loadSettings(), gameRoot: r.filePaths[0] });
@@ -199,21 +199,21 @@ export function registerGameIpc(d: Deps) {
       const songs = last.raw.build.songs.map((x) => ({ id: x.id, title: x.title }));
       const answer = await dialog.showMessageBox(d.win()!, {
         type: "warning",
-        buttons: ["Zainstaluj w Maestro", "Anuluj"],
+        buttons: ["Install to Maestro", "Cancel"],
         defaultId: 1,
         cancelId: 1,
-        message: `Zainstalować ${songs.length} utwór(ów) w Maestro?`,
-        detail: `Plik ${DEFAULT_PAK_NAME} trafi do ${resolveLayout(s.gameRoot!).pakDir}\\~mods. Oryginalne pliki gry nie są zmieniane, a poprzednia wersja zostaje zachowana. Integracja nie została jeszcze zweryfikowana w VR. Zmiany wczytają się przy następnym uruchomieniu Maestro.`,
+        message: `Install ${songs.length} song(s) to Maestro?`,
+        detail: `${DEFAULT_PAK_NAME} will be copied to ${resolveLayout(s.gameRoot!).pakDir}\\~mods. The original game files are not modified and the previous version is kept. The integration has not been verified in VR yet. The changes load the next time Maestro starts.`,
       });
-      if (answer.response !== 0) throw new Error("Anulowano");
+      if (answer.response !== 0) throw new Error("Cancelled");
       return installer(s).install(join(buildDir(), DEFAULT_PAK_NAME), songs);
     }),
   );
 
   ipcMain.handle("game:uninstall", () =>
     guard(async () => {
-      const answer = await dialog.showMessageBox(d.win()!, { type: "warning", buttons: ["Usuń mod", "Anuluj"], defaultId: 1, cancelId: 1, message: "Usunąć mod Custom Songs z Maestro?", detail: "Usuwany jest tylko nasz plik MaestroCustomSongs_P.pak. Kopie zostają w danych aplikacji." });
-      if (answer.response !== 0) throw new Error("Anulowano");
+      const answer = await dialog.showMessageBox(d.win()!, { type: "warning", buttons: ["Remove Mod", "Cancel"], defaultId: 1, cancelId: 1, message: "Remove the Custom Songs mod from Maestro?", detail: "Only our MaestroCustomSongs_P.pak file is removed. Backups stay in the app's data folder." });
+      if (answer.response !== 0) throw new Error("Cancelled");
       await installer(d.loadSettings()).uninstall();
       return true as const;
     }),

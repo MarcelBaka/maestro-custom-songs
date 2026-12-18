@@ -1,72 +1,72 @@
-# Buildy gry Maestro — rozpoznanie integracji (Etap 5)
+# Maestro game builds — integration analysis (Stage 5)
 
-Stan na 2026-12-17. Dane zebrane z lokalnej instalacji bez uruchamiania gry. Nic w instalacji nie zostało zmienione.
+Status as of 2026-12-17. Data collected from the local install without running the game. Nothing in the install was changed.
 
-## Zbadany build
+## Examined build
 
-| Pole | Wartość | Źródło |
+| Field | Value | Source |
 |---|---|---|
 | Steam app id | 2701700 | `D:\Steam\steamapps\appmanifest_2701700.acf` |
-| Steam build id | 27226664 | `buildid` w tym samym pliku |
+| Steam build id | 27226664 | `buildid` in the same file |
 | Folder | `D:\Steam\steamapps\common\Maestro\WindowsNoEditor` | — |
-| Plik wykonywalny | `Maestro\Binaries\Win64\Maestro-Win64-Shipping.exe` (75 504 640 B, data w manifeście 2026-12-02) | `Manifest_NonUFSFiles_Win64.txt` |
-| SHA-256 exe | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | `Get-FileHash` |
-| **Silnik** | **Unreal Engine 4.27** (`++UE4+Release-4.27` w exe) | `GameBuildProbe.FindUnrealVersion` |
-| Zasoby | `Maestro\Content\Paks\pakchunk0…5-WindowsNoEditor.pak` (≈2,65 GB) | — |
-| Linkowanie | monolityczne (logika gry w jednym exe, bez modułowych DLL) | zawartość `Binaries\Win64` |
-| VR | OpenXR (`openxr_loader.dll`), OpenVR 1.5.17, wiązania SteamVR (Index, Vive, Rift, WMR) | `Engine\Binaries\ThirdParty`, `Config\SteamVRBindings` |
-| Audio silnika | libogg / libvorbis (UE4) | `Engine\Binaries\ThirdParty` |
+| Executable | `Maestro\Binaries\Win64\Maestro-Win64-Shipping.exe` (75 504 640 B, manifest date 2026-12-02) | `Manifest_NonUFSFiles_Win64.txt` |
+| EXE SHA-256 | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | `Get-FileHash` |
+| **Engine** | **Unreal Engine 4.27** (`++UE4+Release-4.27` in the exe) | `GameBuildProbe.FindUnrealVersion` |
+| Assets | `Maestro\Content\Paks\pakchunk0…5-WindowsNoEditor.pak` (≈2.65 GB) | — |
+| Linking | monolithic (game logic in one exe, no modular DLLs) | contents of `Binaries\Win64` |
+| VR | OpenXR (`openxr_loader.dll`), OpenVR 1.5.17, SteamVR bindings (Index, Vive, Rift, WMR) | `Engine\Binaries\ThirdParty`, `Config\SteamVRBindings` |
+| Engine audio | libogg / libvorbis (UE4) | `Engine\Binaries\ThirdParty` |
 
-Test automatyczny: `IntegrationTests.RealMaestroInstallIsUnrealAndGetsNullAdapter` (`MAESTRO_INSTALL_DIR=D:\Steam\steamapps\common\Maestro`). Wynik: **zaliczony** — sonda zwraca `Unreal 4.27`, fabryka zwraca `NullGameAdapter`.
+Automated test: `IntegrationTests.RealMaestroInstallIsUnrealAndGetsNullAdapter` (`MAESTRO_INSTALL_DIR=D:\Steam\steamapps\common\Maestro`). Result: **passed** — the probe returns `Unreal 4.27` and the factory returns `NullGameAdapter`.
 
-## Wniosek
+## Conclusion
 
-Polecenie zakładało grę na Unity (wybór backendu Mono albo IL2CPP, loader BepInEx/MelonLoader, patche Harmony). **Zainstalowany Maestro nie jest grą na Unity**, więc:
+The brief assumed a Unity game (choosing the Mono or IL2CPP backend, a BepInEx/MelonLoader loader, Harmony patches). **The installed Maestro is not a Unity game**, so:
 
-- backendu Mono/IL2CPP **nie da się ustalić**, bo nie istnieje (brak `UnityPlayer.dll`, `GameAssembly.dll`, `*_Data/Managed`);
-- **nie ma loadera Unity** do zweryfikowania;
-- **Harmony nie może się wpiąć** — patchuje metody .NET, a gra jest natywnym kodem C++ UE4;
-- **nie potwierdzono żadnych sygnatur punktów wpięcia**.
+- the Mono/IL2CPP backend **cannot be determined** because it does not exist (no `UnityPlayer.dll`, `GameAssembly.dll`, `*_Data/Managed`);
+- **there is no Unity loader** to verify;
+- **Harmony cannot hook in**: it patches .NET methods, and the game is native UE4 C++ code;
+- **no hook-point signatures were confirmed**.
 
-Dlatego `GameBuildRegistry.Verified` jest pusty, `GameAdapterFactory.PatchingAdapterFactory` nie jest ustawiony, a `GameAdapterFactory.Create` zwraca `NullGameAdapter` z powodem `game runs on Unreal 4.27; Harmony/Unity hooks cannot apply`. W repozytorium nie ma kodu Harmony i żaden patch nie jest aktywny.
+Therefore `GameBuildRegistry.Verified` is empty, `GameAdapterFactory.PatchingAdapterFactory` is not set, and `GameAdapterFactory.Create` returns `NullGameAdapter` with the reason `game runs on Unreal 4.27; Harmony/Unity hooks cannot apply`. The repository contains no Harmony code and no patch is active.
 
-Moduły niezależne od integracji działają i są przetestowane: kontrakty, edytor, menedżer i runtime Unity (scena testowa jako odtwarzacz referencyjny).
+The modules that do not depend on the integration work and are tested: contracts, editor, manager and the Unity runtime (the test scene as a reference player).
 
-## Czego brakuje do zamknięcia etapu 5
+## What is missing to close stage 5
 
-Etap pozostaje otwarty — test w grze na buildzie 27226664 nie został wykonany. Unity jest wyłącznie środowiskiem referencyjnym.
+The stage stays open: the in-game test on build 27226664 has not been run. Unity is only a reference environment.
 
-### Aktualizacja rozpoznania — 2026-12-17
+### Analysis update — 2026-12-17
 
-Zidentyfikowano [ScarVite/Maestro-Mods](https://github.com/ScarVite/Maestro-Mods/blob/f629676bd579450bc9cdaf6eea262b7cadedda27/TECHNICAL.md). Autor raportuje działające dodatkowe utwory w starszym buildzie z 2026-08-10 (UE 4.27.2) dzięki PAK w `Content/Paks/~mods`, z nowymi zasobami oraz nakładką na `/Game/LEVEL/Teatro/DA_Tracks`. To rozpoznanie zewnętrzne, nie pomiar naszego buildu. Wtedy nie było szyfrowania ani plików .sig; ten stan nie został jeszcze sprawdzony dla naszego builda.
+[ScarVite/Maestro-Mods](https://github.com/ScarVite/Maestro-Mods/blob/f629676bd579450bc9cdaf6eea262b7cadedda27/TECHNICAL.md) was identified. The author reports extra songs working in an older build from 2026-08-10 (UE 4.27.2) with a PAK in `Content/Paks/~mods`, containing new assets and an overlay of `/Game/LEVEL/Teatro/DA_Tracks`. This is an external report, not a measurement of our build. At that time there was no encryption and no .sig files; this had not yet been checked for our build.
 
-### Etap A — pomiar buildu 27226664 (2026-12-17, tylko odczyt)
+### Stage A — measurement of build 27226664 (2026-12-17, read-only)
 
-Szczegóły i polecenie do powtórzenia: [docs/unreal-probe-report.md](../../docs/unreal-probe-report.md).
+Details and the command to repeat it: [docs/unreal-probe-report.md](../../docs/unreal-probe-report.md).
 
-- Wszystkie 6 `pakchunk*.pak`: PAK **v11**, indeks i wpisy **niezaszyfrowane**, kompresja **Zlib**; brak `.sig`, `.utoc`, `.ucas` i folderu `~mods`.
-- Pakiety z **właściwościami z tagami** — zasoby czytelne i zapisywalne bez mapowań.
-- Struktura katalogu jak w starszym buildzie: `DA_Tracks` (TrackListAsset, 22 utwory) → `DA_Track_*` (TrackAsset) → `Map_*` (MaestroMapAsset) → `Score_*` (ScoreAsset) → `*_Cue` (SoundCue) → SoundWave (OGG inline, 48 kHz stereo).
-- Montowanie dodatkowego PAK i rozgrywka: **niezweryfikowane w grze**. Wpis kompatybilności pozostaje pusty.
-- 2026-12-18: wartości `EScoreToken`/`EScoreTokenType`/`EDynamicsType` odczytane z refleksji EXE; łańcuch katalogu `ContentPackage → UnlockableList → DA_Tracks` potwierdzony statycznie. Adapter Unreal (`unreal-adapter/`) ma profil `maestro-27226664-v2` (`COMPATIBLE_STATIC`). Unity/`NullGameAdapter` bez zmian — dotyczą środowiska testowego, nie gry.
+- All 6 `pakchunk*.pak`: PAK **v11**, index and entries **unencrypted**, **Zlib** compression; no `.sig`, `.utoc`, `.ucas` and no `~mods` folder.
+- Packages with **tagged properties**: assets can be read and written without mappings.
+- Catalog structure as in the older build: `DA_Tracks` (TrackListAsset, 22 songs) → `DA_Track_*` (TrackAsset) → `Map_*` (MaestroMapAsset) → `Score_*` (ScoreAsset) → `*_Cue` (SoundCue) → SoundWave (inline OGG, 48 kHz stereo).
+- Mounting an extra PAK and gameplay: **not verified in game**. The compatibility entry stays empty.
+- 2026-12-18: `EScoreToken`/`EScoreTokenType`/`EDynamicsType` values read from the EXE's reflection data; the catalog chain `ContentPackage → UnlockableList → DA_Tracks` confirmed statically. The Unreal adapter (`unreal-adapter/`) has the profile `maestro-27226664-v2` (`COMPATIBLE_STATIC`). Unity/`NullGameAdapter` are unchanged; they concern the test environment, not the game.
 
-**Dalszy plan M-UE** — [instrukcja techniczna dla Claude Code](../../docs/UNREAL_INTEGRATION.md):
+**Further M-UE plan** — [technical instructions for Claude Code](../../docs/UNREAL_INTEGRATION.md):
 
-1. Read-only analiza PAK aktualnego buildu: podpisy, wersja, klasy i właściwości, zależności audio i map.
-2. Adapter niezmienionych kontraktów oraz generator własnych zasobów/PAK w stagingu.
-3. Autoryzowany test syntetycznego utworu na Windows PCVR.
-4. Integracja z managerem po potwierdzeniu działania.
+1. Read-only analysis of the current build's PAKs: signatures, version, classes and properties, audio and map dependencies.
+2. An adapter for the unchanged contracts and a generator of our own assets/PAK in staging.
+3. An authorized test of a synthetic song on Windows PCVR.
+4. Integration with the manager once it is confirmed to work.
 
-UE4SS jest opcjonalnym narzędziem diagnostycznym lub alternatywą do rejestracji runtime, jeżeli ścieżka PAK-only okaże się niewystarczająca. Nie zakłada się żadnych hooków, nie omija zabezpieczeń i nie aktywuje wpisu kompatybilności bez rzeczywistego testu. Wcześniejsza sugestia Harmony nie ma zastosowania do rozpoznanego buildu Unreal.
+UE4SS is an optional diagnostic tool, or an alternative for runtime registration if the PAK-only route proves insufficient. No hooks are assumed, no protections are bypassed and no compatibility entry is activated without a real test. The earlier Harmony suggestion does not apply to the identified Unreal build.
 
-## Szablon wpisu dla zweryfikowanego buildu
+## Entry template for a verified build
 
-| Pole | Wartość |
+| Field | Value |
 |---|---|
 | Steam build id | |
-| SHA-256 exe | |
-| Silnik / backend | |
-| Loader + wersja | |
-| Potwierdzone sygnatury (klasa::metoda, parametry, zwracany typ) | |
-| Jak potwierdzono (dump, dekompilacja, test w grze) | |
-| Data i osoba | |
+| EXE SHA-256 | |
+| Engine / backend | |
+| Loader + version | |
+| Confirmed signatures (class::method, parameters, return type) | |
+| How it was confirmed (dump, decompilation, in-game test) | |
+| Date and person | |

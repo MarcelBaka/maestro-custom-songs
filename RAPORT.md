@@ -1,73 +1,73 @@
-# RAPORT — integracja własnych utworów z Maestro (M-UE)
+# REPORT — custom song integration for Maestro (M-UE)
 
-**Ostatnia aktualizacja:** 2026-12-18 · gałąź `feature/unreal-integration`
+**Last updated:** 2026-12-18 · branch `feature/unreal-integration`
 
-## Stan w skrócie
+## Status at a glance
 
-| Etap | Stan |
+| Stage | Status |
 |---|---|
-| A — rozpoznanie buildu 27226664 | ✅ statycznie (bez uruchamiania gry) |
-| B — adapter beatmap i gestów | ✅ |
-| C — generator zasobów i PAK, walidacja offline | ✅ paczka `mcs_test_001` zbudowana i zwalidowana |
-| D — test w goglach VR | ⏳ **przygotowany, oczekuje na sesję** ([docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md)) |
-| E — integracja z aplikacją | ✅ zakładka Maestro (VR), instalator z transakcjami; nie uruchomiony na prawdziwej grze (wymaga zgody) |
+| A — analysis of build 27226664 | ✅ static (without running the game) |
+| B — beatmap and gesture adapter | ✅ |
+| C — asset and PAK generator, offline validation | ✅ `mcs_test_001` pak built and validated |
+| D — VR headset test | ⏳ **prepared, waiting for the session** ([docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md)) |
+| E — app integration | ✅ Maestro (VR) tab, transactional installer; test pak installed into the real game on 2026-12-18 |
 
-Integracja **nie jest oznaczona jako działająca**: build 27226664 ma status `COMPATIBLE_STATIC`, nie `IN_GAME_VERIFIED`.
+The integration is **not marked as working**: build 27226664 has the status `COMPATIBLE_STATIC`, not `IN_GAME_VERIFIED`.
 
-## Wykonane zadania
+## Work done
 
-1. **Analiza gry (A):** PAK v11, bez szyfrowania/`.sig`/IoStore, Zlib, właściwości z tagami; własny czytnik i pisarz zweryfikowany bajt w bajt na zasobach gry (ScoreAsset 364/364, MaestroMapAsset 186/186, SoundCue 51/51, SoundWave 157/157, OrchestraScoreAsset 48/48, TrackListAsset, ContentPackage, LoudnessNRT, OrchestraConfigAsset). Enumy gestów odczytane z refleksji EXE. Łańcuch katalogu `ContentPackage → UnlockableList → DA_Tracks → TrackAsset → MaestroMapAsset → ScoreAsset → SoundCue → SoundWave` potwierdzony. AssetRegistry, OrchestraScore, tekstury, odliczanie i audio opisane w [docs/unreal-probe-report.md](docs/unreal-probe-report.md) z porównaniem do starszego buildu (ScarVite/Maestro-Mods).
-2. **Adapter (B):** konwersja beatmap do IR (dokładne indeksy uderzeń, offset liczony raz, odliczanie 4 uderzenia, zakończenie i aplauz), profil gestów `maestro-27226664-v2` (lane 0=Down, 1=Left, 2=Right, 3=Up), jawne odrzucanie nut hold i >3 nut naraz.
-3. **Generator (C):** SoundWave (OGG 48 kHz stereo z OGG/MP3/WAV przez ffmpeg), SoundCue, ScoreAsset VR i płaski, MaestroMapAsset (puste tagi rankingu/osiągnięć), TrackAsset, okładka Texture2D (z paczki lub generowana), OrchestraScoreAsset (tryby reference/copy/idle), nakładka `DA_Tracks`, PAK v11, walidator referencji, ścieżek, chartów, audio i tekstur.
-4. **Instalator i aplikacja (E):** wykrywanie Steam, status zgodności, instalacja do `~mods` (tylko własny plik, atomowo, z dziennikiem, kopiami, naprawą, przywracaniem, kopią zapisów), wykrywanie konfliktów z innymi modami i aktualizacji gry, przyciski Detect Game / Install to Maestro / Rebuild Custom Songs / Launch Maestro / Repair Installation / Remove Custom Songs Mod / View Logs, włączanie/wyłączanie utworów, automatyczna przebudowa (bez instalacji), postęp, logi i paczka diagnostyczna.
-5. **Testy, dokumentacja, CI:** nowe testy jednostkowe/integracyjne/regresyjne (niżej); dokumenty README, SPEC, UNREAL_INTEGRATION, unreal-probe-report, VR_TEST_GUIDE, TROUBLESHOOTING, COMPATIBILITY; CI (GitHub Actions) obejmuje nowe testy automatycznie (testy wymagające gry są w CI pomijane).
+1. **Game analysis (A):** PAK v11, no encryption/`.sig`/IoStore, Zlib, tagged properties. Our own reader and writer are verified byte for byte on the game's assets (ScoreAsset 364/364, MaestroMapAsset 186/186, SoundCue 51/51, SoundWave 157/157, OrchestraScoreAsset 48/48, TrackListAsset, ContentPackage, LoudnessNRT, OrchestraConfigAsset). Gesture enums read from the EXE's reflection data. The catalog chain `ContentPackage → UnlockableList → DA_Tracks → TrackAsset → MaestroMapAsset → ScoreAsset → SoundCue → SoundWave` is confirmed. AssetRegistry, OrchestraScore, textures, count-in and audio are described in [docs/unreal-probe-report.md](docs/unreal-probe-report.md), with a comparison to an older build (ScarVite/Maestro-Mods).
+2. **Adapter (B):** beatmap conversion to an IR (exact beat indices, offset applied once, 4-beat count-in, ending and applause), gesture profile `maestro-27226664-v2` (lane 0=Down, 1=Left, 2=Right, 3=Up), explicit rejection of hold notes and more than 3 notes at once.
+3. **Generator (C):** SoundWave (OGG 48 kHz stereo from OGG/MP3/WAV through ffmpeg), SoundCue, VR and flat ScoreAsset, MaestroMapAsset (empty leaderboard/achievement tags), TrackAsset, Texture2D cover (from the package or generated), OrchestraScoreAsset (reference/copy/idle modes), `DA_Tracks` overlay, PAK v11, and a validator for references, paths, charts, audio and textures.
+4. **Installer and app (E):** Steam detection, compatibility status, install to `~mods` (only our own file, atomic, journaled, with backups, repair, restore and a save backup), detection of conflicts with other mods and of game updates, the buttons Detect Game / Install to Maestro / Rebuild Custom Songs / Launch Maestro / Repair Installation / Remove Custom Songs Mod / View Logs, enabling/disabling songs, automatic rebuild (never installs), progress, logs and a diagnostics bundle.
+5. **Tests, docs, CI:** new unit, integration and regression tests (below); the docs README, SPEC, UNREAL_INTEGRATION, unreal-probe-report, VR_TEST_GUIDE, TROUBLESHOOTING, COMPATIBILITY; CI (GitHub Actions) picks up the new tests automatically (tests that need the game are skipped in CI).
 
-## Wyniki testów (uruchomione 2026-12-18)
+## Test results (run on 2026-12-18)
 
-| Polecenie | Wynik |
+| Command | Result |
 |---|---|
-| `npm run typecheck` | bez błędów |
-| `npm test` (tryb CI, bez gry) | **194 PASS**, 7 pominiętych (wymagają `MAESTRO_INSTALL_DIR`), 11 plików |
+| `npm run typecheck` | no errors |
+| `npm test` (CI mode, no game) | **194 PASS**, 7 skipped (need `MAESTRO_INSTALL_DIR`), 11 files |
 | `MAESTRO_INSTALL_DIR=D:\Steam\steamapps\common\Maestro npm test` | **201/201 PASS** |
 | `npm run build` | OK |
-| `npm run test:dotnet` | 93 PASS, 2 pominięte (zmienne środowiskowe — bez zmian) |
-| `npm run smoke` (Electron, odizolowany katalog danych) | OK: edytor + zakładka Maestro (VR) + prawdziwe budowanie paczki z aplikacji (stan „zbudowany”) |
-| `npm run unreal:build` (mcs_test_001) | `BUILT — NOT_TESTED_IN_GAME`, 0 błędów walidacji |
-| Test w VR | **NOT_RUN** |
-| `npm run pipeline` (Unity PlayMode) | nie uruchamiany ponownie — runtime Unity niezmieniony |
+| `npm run test:dotnet` | 93 PASS, 2 skipped (environment variables, unchanged) |
+| `npm run smoke` (Electron, isolated data folder) | OK: editor + Maestro (VR) tab + a real pak build from the app (state "built") |
+| `npm run unreal:build` (mcs_test_001) | `BUILT — NOT_TESTED_IN_GAME`, 0 validation errors |
+| VR test | **NOT_RUN** |
+| `npm run pipeline` (Unity PlayMode) | not rerun; the Unity runtime is unchanged |
 
-Pokrycie nowych testów: wykrywanie Steam i buildu, konwersja beatmap, mapowanie gestów, synchronizacja (czas = odliczanie + t), audio OGG/MP3/WAV, generowanie zasobów i okładek, PAK, walidacja referencji (w tym zepsuty katalog i plik poza modem), wiele utworów, aktualizacja/przywracanie/usuwanie, brak audio, uszkodzone paczki, konflikty ID i z obcymi modami, przerwane transakcje (każdy krok), naprawa, aktualizacja gry przez Steam, ścieżki ze spacjami i polskimi znakami.
+Coverage of the new tests: Steam and build detection, beatmap conversion, gesture mapping, synchronization (time = count-in + t), OGG/MP3/WAV audio, asset and cover generation, PAK, reference validation (including a broken catalog and a file outside the mod), multiple songs, update/restore/removal, missing audio, damaged packages, id conflicts and conflicts with foreign mods, interrupted transactions (every step), repair, a game update through Steam, paths with spaces and Polish characters.
 
-## Paczka testowa
+## Test pak
 
 | | |
 |---|---|
 | ZIP | `out/mcs_test_001-1.0.0.zip` — SHA-256 `76e3026d618f10e504767ac8280bb7f66bf2c828425a8354ef326c5e9e3c2ea5` |
 | PAK | `out/unreal-build/MaestroCustomSongs_P.pak` — SHA-256 `879d3f94d041eff8e31faab2a093a7c1f0a8cddf14fd45edb1e5756ef286626c`, 1 260 944 B |
-| Docelowo | `D:\Steam\steamapps\common\Maestro\WindowsNoEditor\Maestro\Content\Paks\~mods\` (jeszcze nie skopiowano) |
+| Installed | `D:\Steam\steamapps\common\Maestro\WindowsNoEditor\Maestro\Content\Paks\~mods\` on 2026-12-18 by the app's installer (SHA-256 checked after copying; `pakchunk*.pak` unchanged; save backup taken) |
 
-## Potwierdzone informacje o grze (lokalnie, statycznie)
+## Confirmed facts about the game (local, static)
 
-Steam 2701700 / build 27226664, EXE `da03c161…9d816839`, UE 4.27; PAK v11 Zlib bez szyfrowania i podpisów; katalog przez Asset Manager (`ContentPackage`); `TrackAsset` z twardymi referencjami do 4 poziomów; `EScoreToken` Up=0…DownRight=5, `EScoreTokenType` Normal/Low/Accent; `NumInitialBeatsToSkip` 4 lub 8; SoundWave z OGG inline 48 kHz stereo; brak logów gry w `%LOCALAPPDATA%\Maestro\Saved\Logs`.
+Steam 2701700 / build 27226664, EXE `da03c161…9d816839`, UE 4.27; PAK v11 Zlib without encryption or signatures; catalog through the Asset Manager (`ContentPackage`); `TrackAsset` with hard references to 4 difficulties; `EScoreToken` Up=0…DownRight=5, `EScoreTokenType` Normal/Low/Accent; `NumInitialBeatsToSkip` 4 or 8; SoundWave with inline OGG at 48 kHz stereo; no game logs in `%LOCALAPPDATA%\Maestro\Saved\Logs`.
 
-## Do weryfikacji (wymaga gry/gogli)
+## Still to verify (needs the game/headset)
 
-1. Czy gra montuje `~mods/*_P.pak` w tym buildzie.
-2. Czy menu czyta nakładkę `DA_Tracks` i pokazuje utwór.
-3. Czy gra akceptuje własny `HashSignature` (znaczenie pola nieznane).
-4. Prezentacja gestów (kierunki, moment pojawienia się) i synchronizacja z audio.
-5. Czy wyniki własnych utworów nie trafiają do rankingów (tagi puste; zalecany tryb offline Steam).
-6. Zachowanie animacji orkiestry (pożyczone z innego utworu).
+1. Whether the game mounts `~mods/*_P.pak` in this build.
+2. Whether the menu reads the `DA_Tracks` overlay and shows the song.
+3. Whether the game accepts our own `HashSignature` (the field's meaning is unknown).
+4. Gesture presentation (directions, timing of appearance) and synchronization with the audio.
+5. Whether scores of custom songs stay out of leaderboards (tags are empty; Steam offline mode recommended).
+6. Behaviour of the orchestra animation (borrowed from another song).
 
-## Wykryte problemy i decyzje
+## Problems found and decisions
 
-- Repak/FModel/UModel/UE4SS nie były potrzebne — własne narzędzia odczytują i zapisują format gry; niczego nie pobierano z internetu.
-- Własny `ContentPackage` nie zostałby wykryty (brak wpisu w AssetRegistry) → nakładka podstawowego `DA_Tracks` (oryginalne wpisy zachowane, DLC i odblokowania nietknięte).
-- Animacji muzyków nie generujemy (nieznana semantyka krzywych) — tryb `reference` domyślnie.
-- Konflikt z innym modem nadpisującym `DA_Tracks` blokuje instalację (silnik użyje tylko jednego katalogu).
-- Długie nuty (hold) nieobsługiwane do czasu potwierdzenia mechaniki — budowanie podaje listę nut.
+- Repak/FModel/UModel/UE4SS were not needed: our own tools read and write the game's format; nothing was downloaded from the internet.
+- Our own `ContentPackage` would not be discovered (no AssetRegistry entry) → overlay of the base `DA_Tracks` (original entries kept, DLC and unlocks untouched).
+- We do not generate musician animation (curve semantics unknown); `reference` mode is the default.
+- A conflict with another mod that overrides `DA_Tracks` blocks the install (the engine uses only one catalog).
+- Long (hold) notes are unsupported until the mechanic is confirmed; the build lists the affected notes.
 
-## Zmienione pliki (gałąź względem `main`)
+## Changed files (branch compared with `main`)
 
 - `unreal-adapter/src/` — `pak/` (reader, uasset, properties, package, hashes, writer), `game-detector`, `catalog-probe`, `game-assets`, `gesture-mapper`, `chart-converter`, `audio-converter`, `package-reader`, `asset-generator`, `texture-generator`, `catalog-builder`, `validator`, `pak-builder`, `song-builder`, `song-states`, `game-installer`, `steam`, `diagnostics`, `event-log`
 - `unreal-adapter/tests/` — `stage-b`, `stage-c`, `stage-e`, `pak-writer`, `assets-audio`
@@ -75,19 +75,19 @@ Steam 2701700 / build 27226664, EXE `da03c161…9d816839`, UE 4.27; PAK v11 Zlib
 - `scripts/{unreal-probe,unreal-build,make-test-song}.ts`, `scripts/build.mjs`, `package.json`, `tsconfig.json`, `vitest.config.mts`
 - `README.md`, `SPEC.md`, `RAPORT.md`, `docs/{UNREAL_INTEGRATION,unreal-probe-report,VR_TEST_GUIDE,TROUBLESHOOTING,COMPATIBILITY}.md`, `unity-plugin/docs/game-builds.md`
 
-Bez zmian: formaty danych, edytor, menedżer modów, runtime Unity i `NullGameAdapter`. Do repozytorium nie trafiły żadne zasoby gry (paczki i raporty są w ignorowanym `out/`).
+Unchanged: data formats, editor, mod manager, Unity runtime and `NullGameAdapter`. No game assets were committed to the repository (paks and reports live in the ignored `out/`).
 
-## Instrukcja dla użytkownika
+## User instructions
 
-1. `npm install` (jeśli nie było), `npm start`.
-2. Menedżer modów → zainstaluj `out/mcs_test_001-1.0.0.zip` (lub `npm run unreal:test-song`, by go wygenerować).
-3. Maestro (VR) → **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (gra zamknięta; potwierdzasz w oknie) → **Zbierz diagnostykę**.
-4. **Launch Maestro**, przejdź listę z [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md), zbierz diagnostykę ponownie.
-5. Wycofanie: **Remove Custom Songs Mod**.
+1. `npm install` (if not done yet), `npm start`.
+2. Mod Manager → install `out/mcs_test_001-1.0.0.zip` (or run `npm run unreal:test-song` to generate it).
+3. Maestro (VR) → **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (game closed; you confirm in a dialog) → **Collect Diagnostics**.
+4. **Launch Maestro**, go through the checklist in [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md), collect diagnostics again.
+5. To roll back: **Remove Custom Songs Mod**.
 
-## Kolejne kroki
+## Next steps
 
-1. Sesja VR wg przewodnika (użytkownik) → wyniki 12 kryteriów + diagnostyka.
-2. Przy PASS: status `IN_GAME_VERIFIED` dla 27226664, profil gestów `verified-in-game`, zamknięcie D16.
-3. Przy FAIL: zawężenie przyczyny (tryby orkiestry, `HashSignature`), ewentualnie sesja diagnostyczna UE4SS — po osobnej zgodzie.
-4. Później: mechanika długich nut, własne animacje orkiestry, podgląd fragmentu utworu (preview) zamiast całego pliku.
+1. VR session following the guide (user) → results for the 12 criteria + diagnostics.
+2. On PASS: status `IN_GAME_VERIFIED` for 27226664, gesture profile `verified-in-game`, D16 closed.
+3. On FAIL: narrow down the cause (orchestra modes, `HashSignature`), possibly a UE4SS diagnostic session, only with separate consent.
+4. Later: long-note mechanic, our own orchestra animation, a short song preview instead of the whole file.
