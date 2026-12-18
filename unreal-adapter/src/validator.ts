@@ -12,6 +12,7 @@ import { parsePackage, type PackageModel } from "./pak/package";
 import type { Property } from "./pak/properties";
 import { readPakFile, readPakIndex } from "./pak/reader";
 import type { GestureProfile } from "./gesture-mapper";
+import { parseTextureTail } from "./texture-generator";
 
 export interface ValidationReport {
   ok: boolean;
@@ -117,6 +118,23 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
         if (name?.kind !== "name" || name.value !== "None") errors.push(`${pkg}: ${tag} must be empty for custom songs`);
       }
     }
+    if (cls === "Texture2D") {
+      try {
+        const t = parseTextureTail(d.tail);
+        const uasset = byGamePath.get(`${pkg}.uasset`)!;
+        const uexp = byGamePath.get(`${pkg}.uexp`)!;
+        const tailStartInUexp = uexp.length - 4 - d.tail.length;
+        const pfLen = d.tail.readInt32LE(40);
+        const payloadInTail = 40 + 4 + pfLen + 4 + 4 + 4 + 4 + 4 + 4 + 8;
+        const mipOffset = Number(d.tail.readBigInt64LE(payloadInTail - 8));
+        const skip = Number(d.tail.readBigInt64LE(20));
+        if (mipOffset !== uasset.length + tailStartInUexp + payloadInTail) errors.push(`${pkg}: mip data offset is wrong`);
+        if (skip !== uasset.length + tailStartInUexp + d.tail.length - 8) errors.push(`${pkg}: SkipOffset is wrong`);
+        if (t.pixelFormat !== "PF_B8G8R8A8" || t.data.length !== t.width * t.height * 4) errors.push(`${pkg}: unexpected texture format`);
+      } catch (e) {
+        errors.push(`${pkg}: texture does not parse (${(e as Error).message})`);
+      }
+    }
     if (cls === "SoundWave") {
       const tail = d.tail;
       const at = tail.indexOf(Buffer.from("OggS"));
@@ -137,7 +155,7 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
       }
     }
   }
-  if (!errors.length && profile.status !== "verified-in-game") warnings.push(`gesture profile ${profile.id} is a hypothesis — verify gestures in VR`);
+  if (!errors.length && profile.status !== "verified-in-game") warnings.push(`gesture profile ${profile.id} is ${profile.status} — verify gestures in VR`);
   warnings.push("NOT_TESTED_IN_GAME: mounting, menu entry, audio and gameplay are unverified until the VR test");
   return { ok: errors.length === 0, errors, warnings, files: idx.entries.length, packages: packages.size, tracks };
 }

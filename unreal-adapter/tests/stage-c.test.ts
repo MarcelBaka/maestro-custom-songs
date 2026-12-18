@@ -49,7 +49,7 @@ function songZip(dir: string, id: string, notes: Note[], durationMs = 6000) {
 }
 
 describe.skipIf(!canBuild)("stage C against the local game install (MAESTRO_INSTALL_DIR)", () => {
-  const profile = getProfile("maestro-27226664-hypothesis-v1");
+  const profile = getProfile("maestro-27226664-v2");
   const pakDir = () => resolveLayout(install!).pakDir;
   const notes: Note[] = [{ t: 1000, lane: 0, type: "tap" }, { t: 2000, lane: 3, type: "tap" }, { t: 3000, lane: 1, type: "tap" }, { t: 3000, lane: 2, type: "tap" }];
 

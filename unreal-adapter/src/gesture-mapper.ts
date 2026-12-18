@@ -3,7 +3,11 @@
  * status; "hypothesis" profiles must never be presented as confirmed.
  */
 
-export type ProfileStatus = "hypothesis" | "verified-in-game";
+/**
+ * hypothesis: nothing confirmed; tokens-confirmed-static: token values ↔ names read from the game's own
+ * reflection data, lane choice and in-game presentation still untested; verified-in-game: VR test passed.
+ */
+export type ProfileStatus = "hypothesis" | "tokens-confirmed-static" | "verified-in-game";
 
 export interface GestureProfile {
   id: string;
@@ -23,6 +27,22 @@ export interface GestureProfile {
 }
 
 export const PROFILES: Record<string, GestureProfile> = {
+  "maestro-27226664-v2": {
+    id: "maestro-27226664-v2",
+    steamBuildId: "27226664",
+    status: "tokens-confirmed-static",
+    // Test mapping from UNREAL_INTEGRATION.md: lane 0=Down, 1=Left, 2=Right, 3=Up
+    laneToToken: [1, 2, 3, 0],
+    // EScoreToken read from Maestro-Win64-Shipping.exe reflection table (name → int64 value), build 27226664
+    tokenNames: { 0: "Up", 1: "Down", 2: "Left", 3: "Right", 4: "DownLeft", 5: "DownRight" },
+    // EScoreTokenType: Normal=0, Low=1, Accent=2 (same source)
+    tokenTypeNormal: 0,
+    maxTokensPerBeat: 3,
+    countInBeats: 4,
+    // EDynamicsType::Sustain is orchestra dynamics, not a gesture type: holds stay unsupported
+    supportsHold: false,
+    source: "docs/unreal-probe-report.md: EScoreToken/EScoreTokenType/EDynamicsType values from the exe reflection data; 1–3 tokens per beat and skip 4/8 from the game's charts",
+  },
   "maestro-27226664-hypothesis-v1": {
     id: "maestro-27226664-hypothesis-v1",
     steamBuildId: "27226664",

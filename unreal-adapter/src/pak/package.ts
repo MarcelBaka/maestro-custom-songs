@@ -202,8 +202,15 @@ export class PropertyWriter {
       case "EnumProperty":
         return (w) => this.names.write(w, v.kind === "enum" ? v.enumType ?? v.value.split("::")[0]! : "None");
       case "ArrayProperty":
-      case "SetProperty":
         return (w) => this.names.write(w, v.kind === "array" ? v.innerType : "None");
+      case "SetProperty":
+        return (w) => this.names.write(w, v.kind === "raw" && v.tagTypes?.[0] ? v.tagTypes[0] : "None");
+      case "MapProperty":
+        return (w) => {
+          const [k, val] = v.kind === "map" ? [v.keyType, v.valueType] : v.kind === "raw" && v.tagTypes ? [v.tagTypes[0]!, v.tagTypes[1]!] : ["None", "None"];
+          this.names.write(w, k);
+          this.names.write(w, val);
+        };
       default:
         return () => {};
     }
@@ -225,6 +232,11 @@ export class PropertyWriter {
       case "struct": this.writeProperties(w, v.fields); return;
       case "raw": w.bytes(v.bytes); return;
       case "array": this.writeArray(w, v, propName); return;
+      case "map":
+        w.i32(0); // keys to remove
+        w.i32(v.entries.length);
+        for (const [k, val] of v.entries) { this.writeValue(w, v.keyType, k); this.writeValue(w, v.valueType, val); }
+        return;
     }
   }
 
