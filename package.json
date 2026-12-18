@@ -14,7 +14,10 @@
     "smoke": "npm run build && electron . --smoke-test",
     "pipeline": "tsx scripts/pipeline-e2e.ts",
     "test:dotnet": "dotnet test unity-plugin/dotnet/Maestro.CustomSongs.Tests",
-    "fixtures:contracts": "tsx scripts/gen-contract-fixtures.ts"
+    "fixtures:contracts": "tsx scripts/gen-contract-fixtures.ts",
+    "unreal:probe": "tsx scripts/unreal-probe.ts",
+    "unreal:test-song": "tsx scripts/make-test-song.ts",
+    "unreal:build": "tsx scripts/unreal-build.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
