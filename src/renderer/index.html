@@ -12,6 +12,7 @@
     <nav>
       <button data-tab="editor" class="active">Edytor beatmap</button>
       <button data-tab="mods">Menedżer modów</button>
+      <button data-tab="game">Maestro (VR)</button>
     </nav>
   </header>
 
@@ -98,6 +99,49 @@
         <tbody id="installed-rows"></tbody>
       </table>
       <p id="installed-empty" class="muted">Brak zainstalowanych utworów.</p>
+    </section>
+    <section id="tab-game" class="tab">
+      <p class="banner warn">Integracja z Maestro jest eksperymentalna: paczka przechodzi walidację offline, ale nie została jeszcze sprawdzona w goglach VR. Oryginalne pliki gry nie są zmieniane.</p>
+      <fieldset>
+        <legend>Gra</legend>
+        <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Wskaż folder…</button></p>
+        <p>Zgodność: <span id="g-compat"></span> <span id="g-build" class="muted"></span></p>
+        <p id="g-running" class="bad"></p>
+        <p id="g-ffmpeg" class="bad"></p>
+      </fieldset>
+      <fieldset>
+        <legend>Mod Custom Songs</legend>
+        <p>Stan: <span id="g-mod"></span></p>
+        <p id="g-notice" class="warn"></p>
+        <ul id="g-conflicts"></ul>
+        <div class="toolbar">
+          <button id="g-rebuild">Rebuild Custom Songs</button>
+          <button id="g-install">Install to Maestro</button>
+          <button id="g-launch">Launch Maestro</button>
+          <span class="sep"></span>
+          <button id="g-repair" class="secondary">Repair Installation</button>
+          <button id="g-restore" class="secondary">Przywróć poprzednią wersję</button>
+          <button id="g-remove" class="danger">Remove Custom Songs Mod</button>
+          <span class="sep"></span>
+          <button id="g-logs" class="secondary">View Logs</button>
+          <button id="g-diag" class="secondary">Zbierz diagnostykę</button>
+        </div>
+        <div id="g-progress" hidden><progress id="g-progress-bar" value="0" max="1"></progress> <span id="g-progress-text" class="muted"></span></div>
+        <div class="toolbar">
+          <label><input type="checkbox" id="g-auto" /> Przebudowuj automatycznie po zmianach utworów (bez instalacji)</label>
+          <label>Orkiestra <select id="g-orchestra"><option value="reference">z szablonu (domyślnie)</option><option value="copy">własna kopia</option><option value="idle">bez animacji (eksperymentalnie)</option></select></label>
+        </div>
+      </fieldset>
+      <h2>Utwory w paczce</h2>
+      <table>
+        <thead><tr><th>Aktywny</th><th>Tytuł</th><th>ID</th><th>Wersja</th><th>Stan</th><th></th></tr></thead>
+        <tbody id="g-songs"></tbody>
+      </table>
+      <p id="g-songs-empty" class="muted">Brak zainstalowanych utworów — dodaj je na zakładce Menedżer modów.</p>
+      <div id="g-logs-box" hidden>
+        <h2>Log integracji <button id="g-logs-folder" class="secondary">Otwórz folder</button> <span id="g-logs-file" class="muted mono"></span></h2>
+        <pre id="g-logs-text"></pre>
+      </div>
     </section>
   </main>
   <div id="toasts"></div>

@@ -71,7 +71,10 @@ export class ModsView {
           if (typeof id === "string") this.audioRequired.add(id);
           toast("Nowa wersja wymaga innego pliku audio. Użyj „Wskaż audio do aktualizacji” — obecna wersja nie została zmieniona.", "warn");
         } else if (r.error !== "Anulowano") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
-      } else if (r.value !== null) toast(okMsg);
+      } else if (r.value !== null) {
+        toast(okMsg);
+        void window.mcs.gameSongsChanged(); // the game pak must be rebuilt
+      }
     } finally {
       this.busy = false;
       document.body.classList.remove("busy");

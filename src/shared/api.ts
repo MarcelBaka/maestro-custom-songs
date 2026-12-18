@@ -1,6 +1,10 @@
 import type { ValidationIssue } from "../core/errors";
 import type { IndexResult, InstalledSong, InstallReceipt } from "../core/manager/modManager";
 import type { ProjectFile } from "../core/project";
+import type { GameReceipt, GameStatus } from "../../unreal-adapter/src/game-installer";
+import type { SongRow } from "../../unreal-adapter/src/song-states";
+import type { SteamGame } from "../../unreal-adapter/src/steam";
+import type { LogEntry } from "../../unreal-adapter/src/event-log";
 
 export interface AudioFilePayload {
   path: string;
@@ -13,6 +17,34 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string; cod
 export interface Settings {
   songsRoot: string;
   indexUrl: string;
+  /** Maestro install folder (...\\steamapps\\common\\Maestro). */
+  gameRoot?: string;
+  /** Song ids left out of the game pak. */
+  disabledSongs?: string[];
+  /** True when songs changed since the last pak build. */
+  buildPending?: boolean;
+  /** Rebuild the pak in the background after song changes (never installs by itself). */
+  autoRebuild?: boolean;
+  orchestraMode?: "reference" | "copy" | "idle";
+  ffmpegPath?: string;
+}
+
+export interface GameOverview {
+  gameRoot: string;
+  status: GameStatus | null;
+  songs: SongRow[];
+  building: boolean;
+  buildPending: boolean;
+  lastBuild: { ok: boolean; pakSha256?: string; error?: string; warnings: string[]; pakPath: string } | null;
+  ffmpeg: boolean;
+  autoRebuild: boolean;
+  orchestraMode: "reference" | "copy" | "idle";
+}
+
+export interface GameProgress {
+  step: string;
+  done: number;
+  total: number;
 }
 
 /** Everything the renderer may ask the main process to do (exposed by preload as window.mcs). */
@@ -35,7 +67,25 @@ export interface McsApi {
   modsFillAudio(id: string): Promise<Result<InstallReceipt | null>>;
   modsRemove(id: string): Promise<Result<true>>;
 
+  gameOverview(): Promise<Result<GameOverview>>;
+  gameDetect(): Promise<Result<{ found: SteamGame[]; overview: GameOverview }>>;
+  gameChooseFolder(): Promise<Result<GameOverview | null>>;
+  gameSetSongEnabled(id: string, enabled: boolean): Promise<Result<GameOverview>>;
+  gameSetOptions(o: { autoRebuild?: boolean; orchestraMode?: Settings["orchestraMode"] }): Promise<Result<GameOverview>>;
+  gameSongsChanged(): Promise<Result<true>>;
+  gameRebuild(): Promise<Result<GameOverview>>;
+  gameInstall(): Promise<Result<GameReceipt>>;
+  gameUninstall(): Promise<Result<true>>;
+  gameRepair(): Promise<Result<{ recovered: string; action: string }>>;
+  gameRestore(): Promise<Result<GameReceipt>>;
+  gameLaunch(): Promise<Result<true>>;
+  gameLogs(): Promise<Result<{ entries: LogEntry[]; file: string }>>;
+  gameOpenLogsFolder(): Promise<Result<true>>;
+  gameDiagnostics(): Promise<Result<string>>;
+  onGameProgress(cb: (p: GameProgress) => void): void;
+
   smokeReport(report: unknown): void;
+  smokeShot(name: string): Promise<boolean>;
   isSmokeTest(): Promise<{ enabled: boolean; fixtures: Array<{ name: string; bytes: ArrayBuffer }> }>;
 }
 

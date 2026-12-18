@@ -39,3 +39,15 @@ code { background: #101216; padding: 2px 6px; border-radius: 4px; }
 #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 460px; }
 .toast { background: #232842; border: 1px solid var(--accent); padding: 8px 12px; border-radius: 6px; }
 .toast.error { background: #3a1f24; border-color: var(--bad); } .toast.warn { background: #3a3220; border-color: var(--warn); }
+.banner { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; background: var(--panel); }
+.banner.warn { border-color: var(--warn); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); font-size: 12px; }
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.muted { color: var(--muted); }
+progress { width: 320px; vertical-align: middle; accent-color: var(--accent); }
+#g-logs-text { max-height: 320px; overflow: auto; background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+#g-conflicts { margin: 4px 0; padding-left: 18px; }
+#tab-game fieldset { margin-bottom: 12px; }
+#tab-game p { margin: 4px 0; }
