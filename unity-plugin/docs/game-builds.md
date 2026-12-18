@@ -40,6 +40,15 @@ Etap pozostaje otwarty — test w grze na buildzie 27226664 nie został wykonany
 
 Zidentyfikowano [ScarVite/Maestro-Mods](https://github.com/ScarVite/Maestro-Mods/blob/f629676bd579450bc9cdaf6eea262b7cadedda27/TECHNICAL.md). Autor raportuje działające dodatkowe utwory w starszym buildzie z 2026-08-10 (UE 4.27.2) dzięki PAK w `Content/Paks/~mods`, z nowymi zasobami oraz nakładką na `/Game/LEVEL/Teatro/DA_Tracks`. To rozpoznanie zewnętrzne, nie pomiar naszego buildu. Wtedy nie było szyfrowania ani plików .sig; ten stan nie został jeszcze sprawdzony dla naszego builda.
 
+### Etap A — pomiar buildu 27226664 (2026-12-17, tylko odczyt)
+
+Szczegóły i polecenie do powtórzenia: [docs/unreal-probe-report.md](../../docs/unreal-probe-report.md).
+
+- Wszystkie 6 `pakchunk*.pak`: PAK **v11**, indeks i wpisy **niezaszyfrowane**, kompresja **Zlib**; brak `.sig`, `.utoc`, `.ucas` i folderu `~mods`.
+- Pakiety z **właściwościami z tagami** — zasoby czytelne i zapisywalne bez mapowań.
+- Struktura katalogu jak w starszym buildzie: `DA_Tracks` (TrackListAsset, 22 utwory) → `DA_Track_*` (TrackAsset) → `Map_*` (MaestroMapAsset) → `Score_*` (ScoreAsset) → `*_Cue` (SoundCue) → SoundWave (OGG inline, 48 kHz stereo).
+- Montowanie dodatkowego PAK i rozgrywka: **niezweryfikowane w grze**. Wpis kompatybilności pozostaje pusty.
+
 **Dalszy plan M-UE** — [instrukcja techniczna dla Claude Code](../../docs/UNREAL_INTEGRATION.md):
 
 1. Read-only analiza PAK aktualnego buildu: podpisy, wersja, klasy i właściwości, zależności audio i map.
