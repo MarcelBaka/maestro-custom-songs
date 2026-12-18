@@ -99,6 +99,8 @@ export interface GameInstallerOptions {
   /** Test hook: throwing simulates a crash after that step. */
   onStep?: (step: "copied" | "journal-swapping" | "swapped") => void;
   keepBackups?: number;
+  /** Pak validation before install; defaults to the full validator against the local game. */
+  validate?: (pakPath: string, profile: BuildProfile) => { ok: boolean; errors: string[] };
 }
 
 export function sha256OfFile(path: string): Promise<string> {
@@ -310,7 +312,7 @@ export class GameInstaller {
       const conflicts = this.findConflicts().filter((c) => c.kind !== "unreadable");
       if (conflicts.length && !opts.allowConflicts) throw new GameInstallError("E_MOD_CONFLICT", `other mods override the same assets: ${conflicts.map((c) => `${c.pak} (${c.detail})`).join("; ")}`, { conflicts });
 
-      const v = validatePak(pakPath, new GameAssets(this.layout.pakDir), getProfile(profile.gestureProfile));
+      const v = this.opts.validate ? this.opts.validate(pakPath, profile) : validatePak(pakPath, new GameAssets(this.layout.pakDir), getProfile(profile.gestureProfile));
       if (!v.ok) throw new GameInstallError("E_PAK_INVALID", `the pak failed validation: ${v.errors.slice(0, 5).join("; ")}`, { errors: v.errors });
 
       const newSha = await sha256OfFile(pakPath);
