@@ -11,6 +11,11 @@ import { GameAssets, packageOf, toPakPath } from "./game-assets";
 import { serializePackage, type PackageModel } from "./pak/package";
 import type { Property, PropValue } from "./pak/properties";
 import type { OggInfo } from "./audio-converter";
+import { imageToBgra, proceduralCover, serializeTexture, textureFromTemplate } from "./texture-generator";
+
+/** reference: use the template's orchestra score; copy: own asset with the template's musician scores; idle: own asset with no musician scores (experimental). */
+export type OrchestraMode = "reference" | "copy" | "idle";
+export const COVER_SIZE = 512;
 
 export const MOD_ROOT = "/Game/Mods/MaestroCustomSongs";
 export const DEFAULT_TEMPLATE_TRACK = "/Game/Scores/Dvorak_FromTheNewWorld/DA_Track_Dvorak_FromTheNewWorld";
@@ -34,6 +39,10 @@ export interface SongForGame {
   slots: Record<GameSlot, { ir: ChartIR; sourceDifficulty: string }>;
   ogg: Uint8Array;
   oggInfo: OggInfo;
+  /** Cover image from the song package (PNG/JPG); without it an original procedural cover is drawn. */
+  cover?: Uint8Array;
+  orchestra?: OrchestraMode;
+  ffmpeg?: string;
 }
 
 export interface GeneratedSong {
@@ -48,6 +57,8 @@ export interface GeneratedSong {
   /** game assets the generated song references (must exist in the install) */
   externalReferences: string[];
   template: string;
+  orchestra: OrchestraMode;
+  cover: "package" | "procedural";
 }
 
 /** Asset-safe name: letters, digits and underscore only (dots would break object paths). */
@@ -148,6 +159,8 @@ interface TemplateSet {
   cue: string;
   wave: string;
   failWave: string;
+  orchestraScore: string;
+  coverTexture: string;
 }
 
 export function resolveTemplate(g: GameAssets, trackPkg = DEFAULT_TEMPLATE_TRACK): TemplateSet {
@@ -172,7 +185,9 @@ export function resolveTemplate(g: GameAssets, trackPkg = DEFAULT_TEMPLATE_TRACK
   if (!wave || !failWave) throw new GeneratorError(`template cue ${cue} does not have the expected main + FailMode wave players`);
   const oc = find(tp, "OrchestraConfigAsset").value;
   const ocImp = oc.kind === "object" && oc.value < 0 ? t.imports[-oc.value - 1]! : undefined;
-  return { track: trackPkg, maps, orchestraConfig: ocImp ? t.imports[-ocImp.outerIndex - 1]!.objectName : "", score, flatScore, cue, wave, failWave };
+  const orchestraScore = packageOf(softPath(mp, "OrchestraScore"));
+  const coverTexture = packageOf(softPath(tp, "CardImage")); // the game's BGRA composer card
+  return { track: trackPkg, maps, orchestraConfig: ocImp ? t.imports[-ocImp.outerIndex - 1]!.objectName : "", score, flatScore, cue, wave, failWave, orchestraScore, coverTexture };
 }
 
 /** SoundWave native tail: guid-bool, bCooked, 1 format (FName), inline bulk data, compressed-data GUID. */
@@ -243,8 +258,10 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   const W = `${root}/SW_${A}`;
   const C = `${root}/Cue_${A}`;
   const TR = `${root}/DA_Track_${A}`;
+  const COV = `${root}/T_${A}_Cover`;
+  const ORC = `${root}/OrchestraScore_${A}`;
   const total = song.oggInfo.durationSec;
-  const models = new Map<string, { model: PackageModel; patch?: Parameters<typeof serializePackage>[1] }>();
+  const models = new Map<string, { model: PackageModel; patch?: Parameters<typeof serializePackage>[1]; serialize?: () => ReturnType<typeof serializePackage> }>();
 
   // SoundWave
   const wm = g.loadPackage(T.wave);
@@ -276,6 +293,27 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   setValue(propsOf(cm), "Duration", { kind: "float", value: total });
   models.set(C, { model: cm });
 
+  // Cover texture (own pixels; layout of the game's BGRA composer card)
+  const pixels = song.cover ? imageToBgra(song.cover, COVER_SIZE, song.ffmpeg) : proceduralCover(song.id, COVER_SIZE);
+  const tex = textureFromTemplate(g, T.coverTexture, COVER_SIZE, COVER_SIZE, pixels);
+  renamePackage(tex.model, T.coverTexture, COV);
+  models.set(COV, { model: tex.model, serialize: () => serializeTexture(tex.model, tex.payloadOffset) });
+
+  // Orchestra score
+  const orchestraMode = song.orchestra ?? "reference";
+  let orchestraPath = objectPath(T.orchestraScore);
+  if (orchestraMode !== "reference") {
+    const om = g.loadPackage(T.orchestraScore);
+    renamePackage(om, T.orchestraScore, ORC);
+    if (orchestraMode === "idle") {
+      const mv = find(propsOf(om), "MusiciansScoreAssets").value;
+      if (mv.kind !== "map") throw new GeneratorError("template OrchestraScore map is not readable");
+      setValue(propsOf(om), "MusiciansScoreAssets", { ...mv, entries: [] });
+    }
+    models.set(ORC, { model: om });
+    orchestraPath = objectPath(ORC);
+  }
+
   // Scores and maps, one per distinct source chart
   const mapPkgs = {} as Record<GameSlot, string>;
   const built = new Map<string, string>();
@@ -305,6 +343,8 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     setValue(mp, "bIsReleased", { kind: "bool", value: true });
     setValue(mp, "bUnlockedByDefault", { kind: "bool", value: true }, true);
     setValue(mp, "bUnlockedByDefault_Switch", { kind: "bool", value: true }, true);
+    setValue(mp, "OrchestraScore", { kind: "softObject", assetPath: orchestraPath, subPath: "" });
+    setValue(mp, "Icon", { kind: "softObject", assetPath: objectPath(COV), subPath: "" });
     models.set(M, { model: mm });
     mapPkgs[slot] = M;
     built.set(key, M);
@@ -324,15 +364,17 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   setValue(tp, "Year", text(""), true);
   setValue(tp, "Description", text(`Maestro Custom Songs — ${song.id} ${song.version}`), true);
   setValue(tp, "TrackPreview", { kind: "softObject", assetPath: objectPath(W), subPath: "" });
+  setValue(tp, "ScoreImage", { kind: "softObject", assetPath: objectPath(COV), subPath: "" });
+  setValue(tp, "CardImage", { kind: "softObject", assetPath: objectPath(COV), subPath: "" });
   models.set(TR, { model: tm });
 
   const files = new Map<string, Buffer>();
   const external = new Set<string>();
-  for (const [pkg, { model, patch }] of models) {
-    const out = serializePackage(model, patch);
+  for (const [pkg, { model, patch, serialize }] of models) {
+    const out = serialize ? serialize() : serializePackage(model, patch);
     files.set(toPakPath(pkg, ".uasset"), out.uasset);
     files.set(toPakPath(pkg, ".uexp"), out.uexp);
     for (const r of gameReferences(model)) if (!models.has(r)) external.add(r);
   }
-  return { id: song.id, assetName: A, root, trackObjectPath: objectPath(TR), files, packages: [...models.keys()], externalReferences: [...external].sort(), template: T.track };
+  return { id: song.id, assetName: A, root, trackObjectPath: objectPath(TR), files, packages: [...models.keys()], externalReferences: [...external].sort(), template: T.track, orchestra: orchestraMode, cover: song.cover ? "package" : "procedural" };
 }

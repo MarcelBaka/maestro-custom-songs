@@ -16,6 +16,7 @@ export interface SongInput {
   beatmaps: Map<string, Beatmap>;
   audio: Uint8Array;
   audioFile: string;
+  cover?: Uint8Array;
   source: string;
 }
 
@@ -35,5 +36,5 @@ export function readSong(source: string): SongInput {
     throw new CustomSongsError(v.issues.some((i) => i.code === "E_MISSING_FILE" && /audio/.test(i.message)) ? "E_AUDIO_REQUIRED" : "E_VALIDATION", `song ${source} is not valid for building`, v.issues);
   }
   const m = v.parsed.manifest;
-  return { manifest: m, beatmaps: v.parsed.beatmaps, audio: files.get(m.audio.file)!, audioFile: m.audio.file, source };
+  return { manifest: m, beatmaps: v.parsed.beatmaps, audio: files.get(m.audio.file)!, audioFile: m.audio.file, cover: m.cover ? files.get(m.cover) : undefined, source };
 }

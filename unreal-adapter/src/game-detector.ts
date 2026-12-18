@@ -135,7 +135,7 @@ export const KNOWN_BUILDS: BuildProfile[] = [
     exeSha256: "da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839",
     engine: "UE 4.27 (patch unknown: assets are saved unversioned)",
     status: "STATIC_VERIFIED",
-    gestureProfile: "maestro-27226664-hypothesis-v1",
+    gestureProfile: "maestro-27226664-v2",
     notes: "PAK v11, unencrypted index and entries, Zlib, tagged properties; mounting of extra PAKs not tested in game",
   },
 ];

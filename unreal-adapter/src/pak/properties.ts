@@ -21,7 +21,9 @@ export type PropValue =
   | { kind: "text"; text: TextValue }
   | { kind: "struct"; structName: string; fields: Property[] }
   | { kind: "array"; innerType: string; innerStruct?: string; innerTagName?: string; items: PropValue[] }
-  | { kind: "raw"; type: string; bytes: Buffer };
+  | { kind: "map"; keyType: string; valueType: string; entries: Array<[PropValue, PropValue]> }
+  /** tagTypes keeps the tag's inner/key/value type names so the tag can be rewritten exactly. */
+  | { kind: "raw"; type: string; bytes: Buffer; tagTypes?: string[] };
 
 export type TextValue =
   | { history: "none"; flags: number; invariant?: string }
@@ -78,6 +80,7 @@ export class PropertyReader {
       let structName = "";
       let enumName = "";
       let innerType = "";
+      let valueType = "";
       let boolVal = false;
       if (type === "StructProperty") {
         structName = this.fname(c);
@@ -90,11 +93,14 @@ export class PropertyReader {
         innerType = this.fname(c);
       } else if (type === "MapProperty") {
         innerType = this.fname(c);
-        this.fname(c); // value type
+        valueType = this.fname(c);
       }
       if (c.u8()) c.bytes(16); // property guid
       const start = c.pos;
-      const value = this.readValue(c, type, size, { structName, enumName, innerType, boolVal });
+      let value: PropValue;
+      if (type === "MapProperty") value = this.readMap(c, innerType, valueType, size);
+      else if (type === "SetProperty") value = { kind: "raw", type, bytes: Buffer.from(c.bytes(size)), tagTypes: [innerType] };
+      else value = this.readValue(c, type, size, { structName, enumName, innerType, boolVal });
       if (type !== "BoolProperty" && c.pos !== start + size) {
         throw new PakError("CORRUPT", `property ${name}:${type} read ${c.pos - start} of ${size} bytes`);
       }
@@ -122,6 +128,26 @@ export class PropertyReader {
       case "ArrayProperty": return this.readArray(c, t.innerType, size);
       default: return { kind: "raw", type, bytes: Buffer.from(c.bytes(size)) };
     }
+  }
+
+  /** Map with simple key/value types; anything else (struct keys, pending removals) stays raw. */
+  private readMap(c: Cursor, keyType: string, valueType: string, size: number): PropValue {
+    const start = c.pos;
+    const simple = new Set(["NameProperty", "StrProperty", "IntProperty", "EnumProperty", "ObjectProperty", "SoftObjectProperty", "FloatProperty"]);
+    const raw = (): PropValue => { c.pos = start; return { kind: "raw", type: "MapProperty", bytes: Buffer.from(c.bytes(size)), tagTypes: [keyType, valueType] }; };
+    if (!simple.has(keyType) || !simple.has(valueType)) return raw();
+    const removed = c.i32();
+    if (removed !== 0) return raw();
+    const n = c.i32();
+    const entries: Array<[PropValue, PropValue]> = [];
+    const none = { structName: "", enumName: "", innerType: "", boolVal: false };
+    for (let i = 0; i < n; i++) {
+      const k = this.readValue(c, keyType, 0, none);
+      const v = this.readValue(c, valueType, 0, none);
+      entries.push([k, v]);
+    }
+    if (c.pos !== start + size) return raw();
+    return { kind: "map", keyType, valueType, entries };
   }
 
   private readText(c: Cursor, size: number): TextValue {
@@ -197,6 +223,7 @@ export function toPlain(v: PropValue | Property[]): unknown {
     case "array": return v.items.map((i) => toPlain(i));
     case "int64": return v.value.toString();
     case "raw": return `<raw ${v.type} ${v.bytes.length}B>`;
+    case "map": return Object.fromEntries(v.entries.map(([k, val]) => [String(toPlain(k)), toPlain(val)]));
     case "softObject": return v.subPath ? `${v.assetPath}:${v.subPath}` : v.assetPath;
     case "text": return v.text.history === "stringTable" ? `text(${v.text.table}#${v.text.key})` : v.text.history === "base" ? `text("${v.text.source}")` : v.text.history === "none" ? `text(invariant:"${v.text.invariant ?? ""}")` : `text(history ${v.text.historyType})`;
     default: return v.value;

@@ -84,9 +84,16 @@ describe("chart converter", () => {
 });
 
 describe("gesture profiles", () => {
-  it("the only profile for 27226664 is a hypothesis, never verified", () => {
-    expect(P.status).toBe("hypothesis");
+  it("no profile or build claims in-game verification before the VR test", () => {
+    expect(Object.values(PROFILES).every((p) => p.status !== "verified-in-game")).toBe(true);
     expect(KNOWN_BUILDS.every((b) => b.status !== "IN_GAME_VERIFIED")).toBe(true);
+  });
+  it("the build's default profile uses the token values read from the game's reflection data", () => {
+    const v2 = getProfile(KNOWN_BUILDS[0]!.gestureProfile);
+    expect(v2.status).toBe("tokens-confirmed-static");
+    expect(v2.tokenNames).toEqual({ 0: "Up", 1: "Down", 2: "Left", 3: "Right", 4: "DownLeft", 5: "DownRight" });
+    expect(v2.laneToToken.map((t) => v2.tokenNames[t])).toEqual(["Down", "Left", "Right", "Up"]);
+    expect(v2.supportsHold).toBe(false);
   });
   it("rejects invalid profiles and unknown ids", () => {
     const bad: GestureProfile = { ...PROFILES["maestro-27226664-hypothesis-v1"]!, laneToToken: [1, 1, 2, 3] };

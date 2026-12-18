@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { convertForGame } from "./audio-converter";
-import { GAME_SLOTS, generateSong, type GameSlot, type GeneratedSong, type SongForGame } from "./asset-generator";
+import { GAME_SLOTS, generateSong, type GameSlot, type GeneratedSong, type OrchestraMode, type SongForGame } from "./asset-generator";
 import { buildCatalogOverlay } from "./catalog-builder";
 import { convertChart, type ChartIR } from "./chart-converter";
 import { GameAssets } from "./game-assets";
@@ -21,7 +21,7 @@ export interface BuildResult {
   pakPath: string;
   pakSha256: string;
   pakSize: number;
-  songs: Array<{ id: string; title: string; assetName: string; track: string; slots: Record<GameSlot, string>; notes: number; leadInSec: number; durationSec: number; externalReferences: string[] }>;
+  songs: Array<{ id: string; title: string; assetName: string; track: string; slots: Record<GameSlot, string>; notes: number; orchestra: OrchestraMode; cover: "package" | "procedural"; externalReferences: string[] }>;
   catalog: { originalEntries: number; added: string[] };
 }
 
@@ -32,7 +32,7 @@ export function assignSlots(difficulties: Array<{ id: string; level: number }>):
   return Object.fromEntries(GAME_SLOTS.map((s, i) => [s, sorted[Math.floor((i * sorted.length) / GAME_SLOTS.length)]!.id])) as Record<GameSlot, string>;
 }
 
-function songForGame(input: SongInput, profile: GestureProfile, workDir: string, ffmpeg?: string): SongForGame {
+function songForGame(input: SongInput, profile: GestureProfile, workDir: string, ffmpeg?: string, orchestra?: OrchestraMode): SongForGame {
   const m = input.manifest;
   const slots = assignSlots(m.difficulties);
   const timings = new Set(m.difficulties.map((d) => JSON.stringify(input.beatmaps.get(d.id)!.timing.bpm)));
@@ -59,6 +59,9 @@ function songForGame(input: SongInput, profile: GestureProfile, workDir: string,
     slots: Object.fromEntries(GAME_SLOTS.map((s) => [s, { ir: irs.get(slots[s])!, sourceDifficulty: slots[s] }])) as SongForGame["slots"],
     ogg: new Uint8Array(readFileSync(out)),
     oggInfo,
+    cover: input.cover,
+    orchestra,
+    ffmpeg,
   };
 }
 
@@ -69,6 +72,8 @@ export function buildCustomSongsPak(opts: {
   outDir: string;
   pakName?: string;
   ffmpeg?: string;
+  orchestra?: OrchestraMode;
+  onProgress?: (step: string, done: number, total: number) => void;
 }): BuildResult {
   const g = new GameAssets(opts.pakDir);
   const work = mkdtempSync(join(tmpdir(), "mcs-unreal-build-"));
@@ -81,13 +86,20 @@ export function buildCustomSongsPak(opts: {
     }
     const generated: GeneratedSong[] = [];
     const assetNames = new Set<string>();
+    const total = inputs.length + 2;
+    let done = 0;
     for (const input of inputs) {
-      const gs = generateSong(g, songForGame(input, opts.profile, work, opts.ffmpeg));
+      opts.onProgress?.(`audio + assets: ${input.manifest.id}`, done, total);
+      const gs = generateSong(g, songForGame(input, opts.profile, work, opts.ffmpeg, opts.orchestra));
+      done++;
       if (assetNames.has(gs.assetName.toLowerCase())) throw new Error(`two songs map to the same asset name ${gs.assetName}`);
       assetNames.add(gs.assetName.toLowerCase());
       generated.push(gs);
     }
+    opts.onProgress?.("catalog overlay", done, total);
     const catalog = buildCatalogOverlay(g, generated.map((s) => s.trackObjectPath));
+    done++;
+    opts.onProgress?.("pak", done, total);
     const files = [...generated.flatMap((s) => [...s.files]), ...catalog.files].map(([path, data]) => ({ path, data }));
     const pakName = opts.pakName ?? DEFAULT_PAK_NAME;
     const pak = buildPak(files, { pakFileName: pakName });
@@ -102,7 +114,7 @@ export function buildCustomSongsPak(opts: {
         const sfg = inputs[i]!;
         const slots = assignSlots(sfg.manifest.difficulties);
         const notes = sfg.beatmaps.get(slots.Easy)!.notes.length;
-        return { id: gs.id, title: sfg.manifest.title, assetName: gs.assetName, track: gs.trackObjectPath, slots, notes, leadInSec: 0, durationSec: 0, externalReferences: gs.externalReferences };
+        return { id: gs.id, title: sfg.manifest.title, assetName: gs.assetName, track: gs.trackObjectPath, slots, notes, orchestra: gs.orchestra, cover: gs.cover, externalReferences: gs.externalReferences };
       }),
       catalog: { originalEntries: catalog.originalEntries.length, added: catalog.addedEntries },
     };
