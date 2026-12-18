@@ -1,50 +1,50 @@
-# Zgodność — buildy Maestro, formaty, mody
+# Compatibility — Maestro builds, formats, mods
 
-## Buildy gry
+## Game builds
 
-| Steam build | EXE SHA-256 | Silnik | Profil gestów | Status |
+| Steam build | EXE SHA-256 | Engine | Gesture profile | Status |
 |---|---|---|---|---|
-| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch nieznany — zasoby zapisane bez wersji) | `maestro-27226664-v2` (tokeny potwierdzone w danych gry) | **STATIC_VERIFIED** — paczki budują się i przechodzą walidację offline; **nie zweryfikowano w VR** |
-| build z 2026-08-10 (opis ScarVite/Maestro-Mods) | nieznany | UE 4.27.2 | — | nieobsługiwany: brak lokalnego pomiaru |
+| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **STATIC_VERIFIED** — paks build and pass offline validation; **not verified in VR** |
+| build from 2026-08-10 (described by ScarVite/Maestro-Mods) | unknown | UE 4.27.2 | — | unsupported: no local measurement |
 
-Każdy inny EXE → `INCOMPATIBLE_BUILD`: aplikacja nie instaluje, pozwala tylko usunąć mod. Po aktualizacji gry:
+Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows removing the mod. After a game update:
 
-1. `npm run unreal:probe -- "<folder gry>" --hash-paks`;
-2. porównać z [unreal-probe-report.md](unreal-probe-report.md) (klasy, pola, enumy, układ SoundWave/Texture2D);
-3. `MAESTRO_INSTALL_DIR=<folder gry> npm test` (testy na prawdziwych zasobach, m.in. zapis bajt w bajt);
-4. dopisać profil w `unreal-adapter/src/game-detector.ts` (`KNOWN_BUILDS`) — dopiero wtedy instalacja jest możliwa.
+1. `npm run unreal:probe -- "<game folder>" --hash-paks`;
+2. compare with [unreal-probe-report.md](unreal-probe-report.md) (classes, fields, enums, SoundWave/Texture2D layout);
+3. `MAESTRO_INSTALL_DIR=<game folder> npm test` (tests on real assets, including byte-for-byte writing);
+4. add a profile in `unreal-adapter/src/game-detector.ts` (`KNOWN_BUILDS`); only then is installing possible.
 
-`IN_GAME_VERIFIED` wolno ustawić wyłącznie po udanym teście z [VR_TEST_GUIDE.md](VR_TEST_GUIDE.md).
+`IN_GAME_VERIFIED` may only be set after a successful test following [VR_TEST_GUIDE.md](VR_TEST_GUIDE.md).
 
-## Formaty projektu (bez zmian)
+## Project formats (unchanged)
 
-`song.json`, `*.beatmap.json`, `index.json` (`formatVersion: 1`) i `.mcsproj` są niezmienione. Adapter tylko je czyta; to samo ZIP działa w edytorze, menedżerze, runtime Unity i adapterze Unreal.
+`song.json`, `*.beatmap.json`, `index.json` (`formatVersion: 1`) and `.mcsproj` are unchanged. The adapter only reads them; the same ZIP works in the editor, the manager, the Unity runtime and the Unreal adapter.
 
-| Element beatmapy | W grze | Uwagi |
+| Beatmap element | In the game | Notes |
 |---|---|---|
-| `timing.bpm` | siatka `Beats` + odliczanie (`NumInitialBeatsToSkip` = 4) | jedno BPM na utwór |
-| `timing.offsetMs` | przesuwa siatkę | czasy nut są już względem audio — offset nie jest doliczany drugi raz |
-| `notes[].t` | `ScoreBeat.BeatIndex` (dokładny czas: odliczanie + t/1000) | błąd kwantyzacji 0 |
-| `lane` 0/1/2/3 | `EScoreToken` Down(1)/Left(2)/Right(3)/Up(0) | prezentacja do potwierdzenia w VR |
+| `timing.bpm` | `Beats` grid + count-in (`NumInitialBeatsToSkip` = 4) | one BPM per song |
+| `timing.offsetMs` | shifts the grid | note times are already relative to the audio; the offset is not added a second time |
+| `notes[].t` | `ScoreBeat.BeatIndex` (exact time: count-in + t/1000) | zero quantization error |
+| `lane` 0/1/2/3 | `EScoreToken` Down(1)/Left(2)/Right(3)/Up(0) | presentation to be confirmed in VR |
 | `type: tap` | `TokenType` Normal(0) | |
-| `type: hold` | **nieobsługiwany** | gra nie ma typu gestu „hold”; `EDynamicsType::Sustain` dotyczy dynamiki orkiestry — budowanie zgłasza błąd zamiast gubić nuty |
-| do 3 nut naraz | 1 `ScoreBeat` z 1–3 tokenami | 4 jednocześnie → błąd |
-| poziomy (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sortowane po `level`; brakujące sloty dzielą mapę sąsiedniego poziomu |
-| audio OGG/MP3/WAV | SoundWave OGG 48 kHz stereo (inline) | konwersja ffmpeg; wymagany ffmpeg w PATH |
-| `cover` PNG/JPG | Texture2D BGRA 512×512 | bez okładki — własna generowana grafika |
+| `type: hold` | **not supported** | the game has no "hold" gesture type; `EDynamicsType::Sustain` is orchestra dynamics, so the build reports an error instead of dropping notes |
+| up to 3 notes at once | 1 `ScoreBeat` with 1–3 tokens | 4 at once → error |
+| difficulties (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sorted by `level`; missing slots share the map of the neighbouring difficulty |
+| OGG/MP3/WAV audio | SoundWave OGG 48 kHz stereo (inline) | ffmpeg conversion; ffmpeg must be on PATH |
+| `cover` PNG/JPG | Texture2D BGRA 512×512 | without a cover, a generated image is used |
 
-## Inne mody
+## Other mods
 
-- Paczka nadpisuje jeden oficjalny zasób: katalog `/Game/LEVEL/Teatro/DA_Tracks` (wszystkie oryginalne wpisy zachowane, nasze dopisane). Wszystko inne jest pod `/Game/Mods/MaestroCustomSongs/`.
-- Inny mod nadpisujący `DA_Tracks` (np. paczki społeczności dodające utwory tą samą metodą) jest wykrywany jako konflikt — instalacja jest blokowana, bo silnik użyje tylko jednego katalogu.
-- Pliki innych modów nie są czytane poza indeksem, nigdy nie są zmieniane ani usuwane.
+- The pak overrides one official asset: the catalog `/Game/LEVEL/Teatro/DA_Tracks` (all original entries kept, ours appended). Everything else lives under `/Game/Mods/MaestroCustomSongs/`.
+- Another mod that overrides `DA_Tracks` (e.g. community paks that add songs the same way) is detected as a conflict and the install is blocked, because the engine uses only one catalog.
+- Other mods' files are not read beyond their index and are never changed or removed.
 
-## Środowisko
+## Environment
 
-| Składnik | Wymaganie |
+| Component | Requirement |
 |---|---|
-| System | Windows 10/11 x64 (Steam, PCVR); budowanie paczek działa też bez gogli |
-| ffmpeg | w PATH (sprawdzone z 9.1) |
-| Node | 22.12+ (CI: 22; lokalnie 26) |
-| .NET | 8 SDK dla testów rdzenia C# |
-| Unity | 6000.3.29f1 — tylko środowisko testowe runtime |
+| OS | Windows 10/11 x64 (Steam, PCVR); building paks also works without a headset |
+| ffmpeg | on PATH (tested with 9.1) |
+| Node | 22.12+ (CI: 22; locally 26) |
+| .NET | 8 SDK for the C# core tests |
+| Unity | 6000.3.29f1, only as the runtime test environment |

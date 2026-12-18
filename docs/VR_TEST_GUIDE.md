@@ -1,32 +1,32 @@
-# Test w VR — „Custom Song Test” (M-UE, etap D)
+# VR test — "Custom Song Test" (M-UE, stage D)
 
-Cel: jedna krótka sesja w goglach, która rozstrzygnie, czy własny utwór działa w Maestro. Wszystko, co nie wymaga gogli, jest już zrobione (budowa, walidacja offline, instalator z kopiami i odzyskiwaniem).
+Goal: one short headset session that settles whether a custom song works in Maestro. Everything that does not need the headset is already done (build, offline validation, an installer with backups and recovery).
 
-## Co testujemy
+## What we are testing
 
-| Element | Wartość |
+| Item | Value |
 |---|---|
-| Build gry | Steam app 2701700, build **27226664**, EXE SHA-256 `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` |
-| Paczka | `MaestroCustomSongs_P.pak`, SHA-256 `879d3f94d041eff8e31faab2a093a7c1f0a8cddf14fd45edb1e5756ef286626c`, 1 260 944 B |
-| Utwór | **Custom Song Test** — MCS Test Generator, 40 s syntetycznego dźwięku (ton 330 Hz + kliknięcie co 0,5 s, 120 BPM), własna okładka (gradient z pierścieniami) |
-| Poziomy | Easy/Medium/Hard/Expert wskazują tę samą mapę (paczka ma tylko Easy) |
-| Mapa | 2 s odliczania (4 uderzenia), potem **od 4,0 s co 1 s** gest: na przemian **Down**, **Up** — 37 gestów, ostatni w 40,0 s, aplauz w 41,75 s, koniec mapy 44 s |
-| Pożyczone z gry (referencje) | orkiestra i animacje muzyków utworu Dvořáka (nie będą zgrane z naszym dźwiękiem), analiza głośności, dźwiękowa infrastruktura |
+| Game build | Steam app 2701700, build **27226664**, EXE SHA-256 `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` |
+| Pak | `MaestroCustomSongs_P.pak`, SHA-256 `879d3f94d041eff8e31faab2a093a7c1f0a8cddf14fd45edb1e5756ef286626c`, 1 260 944 B |
+| Song | **Custom Song Test** — MCS Test Generator, 40 s of synthetic sound (a 330 Hz tone plus a click every 0.5 s, 120 BPM), its own cover (a gradient with rings) |
+| Difficulties | Easy/Medium/Hard/Expert all point to the same map (the package has only Easy) |
+| Map | 2 s count-in (4 beats), then **from 4.0 s, one gesture every 1 s**: alternating **Down**, **Up** — 37 gestures, the last at 40.0 s, applause at 41.75 s, map end at 44 s |
+| Borrowed from the game (references) | the orchestra and musician animation of the Dvořák piece (they will not match our sound), loudness analysis, audio infrastructure |
 
-Wartości gestów (Up=0, Down=1, …) są odczytane z samej gry (refleksja w EXE). W VR sprawdzamy, jak gra je pokazuje.
+The gesture values (Up=0, Down=1, …) were read from the game itself (reflection data in the EXE). In VR we check how the game presents them.
 
-## 1. Przygotowanie (bez gogli, ok. 3 min)
+## 1. Preparation (no headset, about 3 min)
 
-1. Zamknij Maestro i SteamVR.
-2. Zalecane: Steam w **trybie offline** (Steam → Tryb offline). Tagi rankingów i osiągnięć w paczce są puste, ale wolimy, żeby nic nie trafiło do rankingów online.
-3. W aplikacji Maestro Custom Songs:
-   1. **Menedżer modów** → zainstaluj `out/mcs_test_001-1.0.0.zip` (Instaluj z pliku ZIP…), jeśli go jeszcze nie ma.
-   2. **Maestro (VR)** → **Detect Game** (powinno pokazać `D:\Steam\steamapps\common\Maestro` i „zgodny statycznie”).
-   3. **Rebuild Custom Songs** → stan utworu „zbudowany”.
-   4. **Install to Maestro** → potwierdź. Stan modu: „zainstalowany”.
-   5. **Zbierz diagnostykę** (stan „przed testem”).
+1. Close Maestro and SteamVR.
+2. Recommended: Steam in **offline mode** (Steam → Go Offline). The leaderboard and achievement tags in the pak are empty, but we would rather nothing reaches the online leaderboards.
+3. In the Maestro Custom Songs app:
+   1. **Mod Manager** → install `out/mcs_test_001-1.0.0.zip` (Install from ZIP…) if it is not there yet.
+   2. **Maestro (VR)** → **Detect Game** (it should show `D:\Steam\steamapps\common\Maestro` and "statically compatible").
+   3. **Rebuild Custom Songs** → song status "built".
+   4. **Install to Maestro** → confirm. Mod status: "installed".
+   5. **Collect Diagnostics** (the "before test" state).
 
-Bez aplikacji (PowerShell, gra zamknięta):
+Without the app (PowerShell, game closed):
 
 ```powershell
 npm run unreal:test-song
@@ -37,52 +37,52 @@ Copy-Item "out\unreal-build\MaestroCustomSongs_P.pak" $mods
 (Get-FileHash "$mods\MaestroCustomSongs_P.pak" -Algorithm SHA256).Hash
 ```
 
-Ta droga nie zapisuje paragonu aplikacji — zakładka Maestro (VR) pokaże wtedy plik jako „obcy” i nie będzie go usuwać; usuń go poleceniem z sekcji 4.
+This route does not write the app's receipt, so the Maestro (VR) tab will show the file as "foreign" and will not remove it; remove it with the command in section 4.
 
-## 2. Sesja w goglach (ok. 10 min)
+## 2. Headset session (about 10 min)
 
-Uruchom grę przyciskiem **Launch Maestro** (Steam: `steam://rungameid/2701700`). Zapisz PASS / FAIL / NOT_RUN:
+Start the game with the **Launch Maestro** button (Steam: `steam://rungameid/2701700`). Record PASS / FAIL / NOT_RUN:
 
-| # | Kryterium | Wynik | Uwagi |
+| # | Criterion | Result | Notes |
 |---|---|---|---|
-| 1 | Maestro uruchamia się bez awarii | | |
-| 2 | „Custom Song Test” pojawia się w menu (dokładnie raz) | | |
-| 3 | Oryginalne utwory pozostają dostępne | | |
-| 4 | Można wybrać poziom trudności (Easy) | | |
-| 5 | Koncert uruchamia się | | |
-| 6 | Słychać **własne** audio (ton + kliknięcia), nie Dvořáka | | |
-| 7 | Gesty pojawiają się w dobrych momentach: pierwszy ok. 4 s po starcie, potem co sekundę | | |
-| 8 | Synchronizacja: gesty zgrane z kliknięciami; kierunki na przemian dół/góra (jeśli inne — zapisz jakie) | | |
-| 9 | Koncert się kończy (aplauz ok. 41–42 s) | | |
-| 10 | Gra wraca do menu | | |
-| 11 | Ponowne uruchomienie tego utworu działa | | |
-| 12 | Po usunięciu moda (sekcja 4) gra wraca do oryginalnego stanu | | |
+| 1 | Maestro starts without crashing | | |
+| 2 | "Custom Song Test" appears in the menu (exactly once) | | |
+| 3 | The original songs are still available | | |
+| 4 | A difficulty can be chosen (Easy) | | |
+| 5 | The concert starts | | |
+| 6 | Our **own** audio is heard (tone + clicks), not Dvořák | | |
+| 7 | Gestures appear at the right moments: the first about 4 s after the start, then every second | | |
+| 8 | Synchronization: gestures line up with the clicks; directions alternate down/up (if different, write down which) | | |
+| 9 | The concert ends (applause at about 41–42 s) | | |
+| 10 | The game returns to the menu | | |
+| 11 | Starting this song again works | | |
+| 12 | After removing the mod (section 4) the game returns to its original state | | |
 
-Zanotuj także: czy Steam był offline, co dokładnie widać przy pierwszym FAIL (komunikat, moment, zrzut z podglądu SteamVR).
+Also note: whether Steam was offline, and exactly what you see at the first FAIL (message, moment, a capture from the SteamVR mirror).
 
-## 3. Po sesji (bez gogli)
+## 3. After the session (no headset)
 
-1. Zamknij grę.
-2. **Zbierz diagnostykę** (stan „po teście”) — plik JSON w `%APPDATA%\maestro-custom-songs\unreal\diagnostics\` zawiera stan instalacji, nasze logi i ewentualne logi/zrzuty gry z `%LOCALAPPDATA%\Maestro\Saved` (w tym buildzie gra zwykle nie zapisuje logów).
-3. Przekaż tabelę wyników i oba pliki diagnostyki.
+1. Close the game.
+2. **Collect Diagnostics** (the "after test" state). The JSON file in `%APPDATA%\maestro-custom-songs\unreal\diagnostics\` contains the install state, our logs and any game logs/dumps from `%LOCALAPPDATA%\Maestro\Saved` (in this build the game usually writes no logs).
+3. Send the results table and both diagnostics files.
 
-## 4. Wycofanie (kryterium 12)
+## 4. Rollback (criterion 12)
 
-W aplikacji: **Remove Custom Songs Mod** (usuwa tylko nasz plik, sprawdzając jego SHA-256; kopie zostają w danych aplikacji). Ręcznie, przy zamkniętej grze:
+In the app: **Remove Custom Songs Mod** (removes only our file, after checking its SHA-256; backups stay in the app data). Manually, with the game closed:
 
 ```powershell
 Remove-Item "D:\Steam\steamapps\common\Maestro\WindowsNoEditor\Maestro\Content\Paks\~mods\MaestroCustomSongs_P.pak"
 ```
 
-Potem uruchom grę i sprawdź, że utwór zniknął, a reszta działa. Oryginalne `pakchunk*.pak` nie są nigdy zmieniane. Kopia zapisów gry sprzed pierwszej instalacji: `%APPDATA%\maestro-custom-songs\unreal\save-backups\`.
+Then start the game and check that the song is gone and everything else works. The original `pakchunk*.pak` files are never changed. Backup of the game's saves from before the first install: `%APPDATA%\maestro-custom-songs\unreal\save-backups\`.
 
-## Jak czytać wyniki
+## Reading the results
 
-| Objaw | Najbardziej prawdopodobna przyczyna | Następny krok |
+| Symptom | Most likely cause | Next step |
 |---|---|---|
-| 1 FAIL (crash przy starcie) | wada formatu nowego zasobu lub odrzucony `HashSignature` | usuń mod; diagnostyka; testowo przebuduj z orkiestrą „własna kopia”/„bez animacji”, żeby zawęzić |
-| 2 FAIL, gra działa | gra nie montuje `~mods` w tym buildzie albo menu nie czyta nakładki `DA_Tracks` | sesja diagnostyczna (UE4SS) — wymaga osobnej zgody |
-| 3 FAIL | inny mod nadpisuje `DA_Tracks` (aplikacja blokuje taką instalację) | sprawdź listę konfliktów w zakładce |
-| 6 FAIL | SoundWave/SoundCue | diagnostyka + opis dźwięku |
-| 7–8 inne niż oczekiwane | odliczanie (`NumInitialBeatsToSkip`) lub prezentacja tokenów | zapisz obserwacje — poprawka profilu gestów |
-| wszystkie PASS | — | build 27226664 oznaczamy jako zweryfikowany w grze; profil gestów jako potwierdzony |
+| 1 FAIL (crash on start) | a format defect in a new asset or a rejected `HashSignature` | remove the mod; diagnostics; as a test, rebuild with orchestra "own copy"/"no animation" to narrow it down |
+| 2 FAIL, game runs | the game does not mount `~mods` in this build, or the menu does not read the `DA_Tracks` overlay | diagnostic session (UE4SS), needs separate consent |
+| 3 FAIL | another mod overrides `DA_Tracks` (the app blocks such an install) | check the conflict list on the tab |
+| 6 FAIL | SoundWave/SoundCue | diagnostics + a description of the sound |
+| 7–8 not as expected | the count-in (`NumInitialBeatsToSkip`) or token presentation | write down what you saw; the gesture profile gets corrected |
+| all PASS | — | build 27226664 is marked verified in game; the gesture profile as confirmed |

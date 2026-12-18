@@ -15,8 +15,8 @@ const SMOKE = process.argv.includes("--smoke-test");
 // Isolated data folder for automated runs (smoke tests), so they never touch the user's settings.
 if (process.env.MCS_USER_DATA) app.setPath("userData", process.env.MCS_USER_DATA);
 const AUDIO_FILTER = { name: "Audio (OGG, MP3, WAV)", extensions: ["ogg", "mp3", "wav"] };
-const ZIP_FILTER = { name: "Paczka utworu (ZIP)", extensions: ["zip"] };
-const PROJECT_FILTER = { name: "Projekt Maestro Custom Songs", extensions: [PROJECT_EXTENSION.slice(1)] };
+const ZIP_FILTER = { name: "Song package (ZIP)", extensions: ["zip"] };
+const PROJECT_FILTER = { name: "Maestro Custom Songs project", extensions: [PROJECT_EXTENSION.slice(1)] };
 
 let win: BrowserWindow | null = null;
 /** Audio files the user picked (dialog or opened project). The renderer may only refer to these. */
@@ -76,7 +76,7 @@ async function readAudio(path: string): Promise<AudioFilePayload> {
 
 function requireAllowedAudio(p: string): string {
   const abs = resolve(p);
-  if (!allowedAudio.has(abs)) throw new Error("Plik audio nie został wybrany przez użytkownika");
+  if (!allowedAudio.has(abs)) throw new Error("The audio file was not chosen by the user");
   return abs;
 }
 
@@ -151,7 +151,7 @@ ipcMain.handle("settings:set", (_e, s: Partial<Settings>) => {
 });
 ipcMain.handle("settings:chooseSongsRoot", () =>
   guard(async () => {
-    const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory", "createDirectory"], title: "Wybierz folder CustomSongs" });
+    const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory", "createDirectory"], title: "Choose the CustomSongs folder" });
     if (r.canceled || !r.filePaths[0]) return null;
     const next = { ...loadSettings(), songsRoot: r.filePaths[0] };
     saveSettings(next);
@@ -180,7 +180,7 @@ ipcMain.handle("mods:update", (_e, id: string, pickAudio: boolean) =>
   guard(async () => {
     let audioPath: string | undefined;
     if (pickAudio) {
-      const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER], title: `Wskaż audio do aktualizacji ${id}` });
+      const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER], title: `Choose audio for updating ${id}` });
       if (r.canceled || !r.filePaths[0]) return null; // cancelled: the installed version stays as it is
       audioPath = r.filePaths[0];
     }
@@ -200,13 +200,13 @@ ipcMain.handle("mods:remove", (_e, id: string) =>
   guard(async () => {
     const answer = await dialog.showMessageBox(win!, {
       type: "warning",
-      buttons: ["Usuń", "Anuluj"],
+      buttons: ["Remove", "Cancel"],
       defaultId: 1,
       cancelId: 1,
-      message: `Usunąć utwór ${id}?`,
-      detail: "Folder utworu zostanie usunięty z CustomSongs.",
+      message: `Remove the song ${id}?`,
+      detail: "The song folder will be deleted from CustomSongs.",
     });
-    if (answer.response !== 0) throw new Error("Anulowano");
+    if (answer.response !== 0) throw new Error("Cancelled");
     await manager().remove(id);
     return true as const;
   }),

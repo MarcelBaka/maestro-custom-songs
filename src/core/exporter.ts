@@ -27,9 +27,9 @@ function audioExt(path: string): "ogg" | "mp3" | "wav" | undefined {
  */
 export function buildPackageFiles(project: ProjectFile, audio: Uint8Array | null, includeAudio: boolean): { files: Map<string, Uint8Array>; manifest: SongManifest; issues: ValidationIssue[] } {
   const issues: ValidationIssue[] = [];
-  if (!project.audio) issues.push({ code: "E_MISSING_FILE", path: "audio", message: "projekt nie ma pliku audio" });
+  if (!project.audio) issues.push({ code: "E_MISSING_FILE", path: "audio", message: "the project has no audio file" });
   const ext = project.audio ? audioExt(project.audio.path) : undefined;
-  if (project.audio && !ext) issues.push({ code: "E_SCHEMA", path: "audio", message: `nieobsługiwany format audio: ${project.audio.path}` });
+  if (project.audio && !ext) issues.push({ code: "E_SCHEMA", path: "audio", message: `unsupported audio format: ${project.audio.path}` });
   const audioFile = `audio.${ext ?? "ogg"}`;
   const manifest: SongManifest = {
     formatVersion: 1,

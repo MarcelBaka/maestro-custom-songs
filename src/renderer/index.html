@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:" />
@@ -10,8 +10,8 @@
   <header>
     <h1>Maestro Custom Songs</h1>
     <nav>
-      <button data-tab="editor" class="active">Edytor beatmap</button>
-      <button data-tab="mods">Menedżer modów</button>
+      <button data-tab="editor" class="active">Beatmap Editor</button>
+      <button data-tab="mods">Mod Manager</button>
       <button data-tab="game">Maestro (VR)</button>
     </nav>
   </header>
@@ -19,99 +19,99 @@
   <main>
     <section id="tab-editor" class="tab active">
       <div class="toolbar">
-        <button id="btn-new">Nowy</button>
-        <button id="btn-open">Otwórz…</button>
-        <button id="btn-save" title="Ctrl+S">Zapisz</button>
-        <button id="btn-saveas">Zapisz jako…</button>
+        <button id="btn-new">New</button>
+        <button id="btn-open">Open…</button>
+        <button id="btn-save" title="Ctrl+S">Save</button>
+        <button id="btn-saveas">Save As…</button>
         <span class="sep"></span>
-        <button id="btn-audio">Importuj audio (OGG/MP3/WAV)…</button>
-        <span id="audio-name" class="muted">brak audio</span>
+        <button id="btn-audio">Import Audio (OGG/MP3/WAV)…</button>
+        <span id="audio-name" class="muted">no audio</span>
       </div>
 
       <div class="toolbar">
-        <button id="btn-play" title="Spacja">▶ Odtwórz</button>
+        <button id="btn-play" title="Space">▶ Play</button>
         <button id="btn-stop">■ Stop</button>
         <span id="position" class="mono">0:00.00</span>
-        <label><input type="checkbox" id="chk-metronome" /> Metronom (M)</label>
+        <label><input type="checkbox" id="chk-metronome" /> Metronome (M)</label>
         <label><input type="checkbox" id="chk-hitsound" checked /> Hitsound</label>
         <span class="sep"></span>
         <label>BPM <input id="bpm" type="number" min="20" max="400" step="0.01" /></label>
         <label>Offset ms <input id="offset" type="number" min="-10000" max="10000" step="1" /></label>
         <label>Snap <select id="snap"></select></label>
         <span class="sep"></span>
-        <button id="btn-undo" title="Ctrl+Z">↶ Cofnij</button>
-        <button id="btn-redo" title="Ctrl+Y">↷ Ponów</button>
+        <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
+        <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>
       </div>
 
       <canvas id="timeline"></canvas>
-      <p class="hint">Klik w tor: nuta tap · Alt+klik: hold · prawy klik: usuń · klik w waveform: przewiń · kółko: przesuń · Ctrl+kółko: powiększ</p>
+      <p class="hint">Click a lane: tap note · Alt+click: hold · right-click: delete · click the waveform: seek · wheel: scroll · Ctrl+wheel: zoom</p>
 
       <div class="columns">
         <fieldset>
-          <legend>Utwór</legend>
+          <legend>Song</legend>
           <label>ID <input id="meta-id" /></label>
-          <label>Tytuł <input id="meta-title" /></label>
-          <label>Artysta <input id="meta-artist" /></label>
-          <label>Autor mapy <input id="meta-mapper" /></label>
-          <label>Wersja <input id="meta-version" /></label>
+          <label>Title <input id="meta-title" /></label>
+          <label>Artist <input id="meta-artist" /></label>
+          <label>Mapper <input id="meta-mapper" /></label>
+          <label>Version <input id="meta-version" /></label>
         </fieldset>
         <fieldset>
-          <legend>Poziom trudności</legend>
-          <label>Poziom <select id="difficulty"></select></label>
-          <label>Trudność (1–20) <input id="diff-level" type="number" min="1" max="20" /></label>
-          <label>Nowy poziom <input id="new-diff-id" placeholder="np. hard" /></label>
-          <button id="btn-add-diff">Dodaj poziom</button>
+          <legend>Difficulty</legend>
+          <label>Difficulty <select id="difficulty"></select></label>
+          <label>Level (1–20) <input id="diff-level" type="number" min="1" max="20" /></label>
+          <label>New difficulty <input id="new-diff-id" placeholder="e.g. hard" /></label>
+          <button id="btn-add-diff">Add Difficulty</button>
         </fieldset>
         <fieldset class="grow">
-          <legend>Walidacja i eksport</legend>
+          <legend>Validation and Export</legend>
           <p id="export-state"></p>
           <ul id="issues"></ul>
-          <button id="btn-export">Eksportuj ZIP z audio…</button>
-          <button id="btn-export-noaudio">Eksportuj ZIP bez audio…</button>
+          <button id="btn-export">Export ZIP with Audio…</button>
+          <button id="btn-export-noaudio">Export ZIP without Audio…</button>
         </fieldset>
       </div>
     </section>
 
     <section id="tab-mods" class="tab">
       <fieldset>
-        <legend>Ustawienia</legend>
-        <p>Folder CustomSongs: <code id="songs-root"></code> <button id="btn-songs-root">Zmień…</button></p>
-        <p><label>Indeks (index.json) <input id="index-url" class="wide" placeholder="https://raw.githubusercontent.com/&lt;owner&gt;/&lt;repo&gt;/main/index.json" /></label>
-          <button id="btn-save-index-url">Zapisz</button></p>
+        <legend>Settings</legend>
+        <p>CustomSongs folder: <code id="songs-root"></code> <button id="btn-songs-root">Change…</button></p>
+        <p><label>Index (index.json) <input id="index-url" class="wide" placeholder="https://raw.githubusercontent.com/&lt;owner&gt;/&lt;repo&gt;/main/index.json" /></label>
+          <button id="btn-save-index-url">Save</button></p>
       </fieldset>
 
       <div class="toolbar">
-        <input id="mods-search" type="search" placeholder="Szukaj: tytuł, artysta, autor mapy, tag…" class="wide" />
-        <button id="btn-refresh-index">Odśwież indeks</button>
-        <button id="btn-install-zip">Instaluj z pliku ZIP…</button>
+        <input id="mods-search" type="search" placeholder="Search: title, artist, mapper, tag…" class="wide" />
+        <button id="btn-refresh-index">Refresh Index</button>
+        <button id="btn-install-zip">Install from ZIP…</button>
         <span id="index-status" class="muted"></span>
       </div>
 
-      <h2>Dostępne utwory</h2>
+      <h2>Available Songs</h2>
       <table>
-        <thead><tr><th>Tytuł</th><th>Artysta</th><th>Mapa</th><th>Wersja</th><th></th></tr></thead>
+        <thead><tr><th>Title</th><th>Artist</th><th>Mapper</th><th>Version</th><th></th></tr></thead>
         <tbody id="index-rows"></tbody>
       </table>
 
-      <h2>Zainstalowane</h2>
+      <h2>Installed</h2>
       <table>
-        <thead><tr><th>Tytuł</th><th>ID</th><th>Wersja</th><th>Stan</th><th></th></tr></thead>
+        <thead><tr><th>Title</th><th>ID</th><th>Version</th><th>Status</th><th></th></tr></thead>
         <tbody id="installed-rows"></tbody>
       </table>
-      <p id="installed-empty" class="muted">Brak zainstalowanych utworów.</p>
+      <p id="installed-empty" class="muted">No songs installed.</p>
     </section>
     <section id="tab-game" class="tab">
-      <p class="banner warn">Integracja z Maestro jest eksperymentalna: paczka przechodzi walidację offline, ale nie została jeszcze sprawdzona w goglach VR. Oryginalne pliki gry nie są zmieniane.</p>
+      <p class="banner warn">The Maestro integration is experimental: the pak passes offline validation but has not been tested in a VR headset yet. The original game files are never modified.</p>
       <fieldset>
-        <legend>Gra</legend>
-        <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Wskaż folder…</button></p>
-        <p>Zgodność: <span id="g-compat"></span> <span id="g-build" class="muted"></span></p>
+        <legend>Game</legend>
+        <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Choose Folder…</button></p>
+        <p>Compatibility: <span id="g-compat"></span> <span id="g-build" class="muted"></span></p>
         <p id="g-running" class="bad"></p>
         <p id="g-ffmpeg" class="bad"></p>
       </fieldset>
       <fieldset>
         <legend>Mod Custom Songs</legend>
-        <p>Stan: <span id="g-mod"></span></p>
+        <p>Status: <span id="g-mod"></span></p>
         <p id="g-notice" class="warn"></p>
         <ul id="g-conflicts"></ul>
         <div class="toolbar">
@@ -120,26 +120,26 @@
           <button id="g-launch">Launch Maestro</button>
           <span class="sep"></span>
           <button id="g-repair" class="secondary">Repair Installation</button>
-          <button id="g-restore" class="secondary">Przywróć poprzednią wersję</button>
+          <button id="g-restore" class="secondary">Restore Previous Version</button>
           <button id="g-remove" class="danger">Remove Custom Songs Mod</button>
           <span class="sep"></span>
           <button id="g-logs" class="secondary">View Logs</button>
-          <button id="g-diag" class="secondary">Zbierz diagnostykę</button>
+          <button id="g-diag" class="secondary">Collect Diagnostics</button>
         </div>
         <div id="g-progress" hidden><progress id="g-progress-bar" value="0" max="1"></progress> <span id="g-progress-text" class="muted"></span></div>
         <div class="toolbar">
-          <label><input type="checkbox" id="g-auto" /> Przebudowuj automatycznie po zmianach utworów (bez instalacji)</label>
-          <label>Orkiestra <select id="g-orchestra"><option value="reference">z szablonu (domyślnie)</option><option value="copy">własna kopia</option><option value="idle">bez animacji (eksperymentalnie)</option></select></label>
+          <label><input type="checkbox" id="g-auto" /> Rebuild automatically when songs change (never installs)</label>
+          <label>Orchestra <select id="g-orchestra"><option value="reference">from template (default)</option><option value="copy">own copy</option><option value="idle">no animation (experimental)</option></select></label>
         </div>
       </fieldset>
-      <h2>Utwory w paczce</h2>
+      <h2>Songs in the Pak</h2>
       <table>
-        <thead><tr><th>Aktywny</th><th>Tytuł</th><th>ID</th><th>Wersja</th><th>Stan</th><th></th></tr></thead>
+        <thead><tr><th>Active</th><th>Title</th><th>ID</th><th>Version</th><th>Status</th><th></th></tr></thead>
         <tbody id="g-songs"></tbody>
       </table>
-      <p id="g-songs-empty" class="muted">Brak zainstalowanych utworów — dodaj je na zakładce Menedżer modów.</p>
+      <p id="g-songs-empty" class="muted">No songs installed — add them on the Mod Manager tab.</p>
       <div id="g-logs-box" hidden>
-        <h2>Log integracji <button id="g-logs-folder" class="secondary">Otwórz folder</button> <span id="g-logs-file" class="muted mono"></span></h2>
+        <h2>Integration Log <button id="g-logs-folder" class="secondary">Open Folder</button> <span id="g-logs-file" class="muted mono"></span></h2>
         <pre id="g-logs-text"></pre>
       </div>
     </section>
