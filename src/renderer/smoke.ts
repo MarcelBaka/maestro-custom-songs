@@ -67,5 +67,32 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   } catch (e) {
     report.errors.push(String((e as Error).stack ?? e));
   }
+  // Maestro (VR) tab: render its state (read-only overview; no build or install)
+  try {
+    await window.mcs.smokeShot("editor");
+    document.querySelector<HTMLButtonElement>('nav button[data-tab="game"]')?.click();
+    await sleep(2500);
+    const rows = document.querySelectorAll("#g-songs tr").length;
+    report.checks.gameTabRendered = !!document.querySelector("#g-compat .badge") && document.querySelector("#g-rebuild") !== null;
+    (report as unknown as { gameTab: unknown }).gameTab = { compat: document.querySelector("#g-compat")?.textContent, mod: document.querySelector("#g-mod")?.textContent, songs: rows };
+    await window.mcs.smokeShot("game");
+    report.ok = report.ok && report.checks.gameTabRendered;
+    if (rows > 0 && !document.querySelector<HTMLButtonElement>("#g-rebuild")!.disabled) {
+      // build only (staging in the isolated data folder) — never install from the smoke test
+      document.querySelector<HTMLButtonElement>("#g-rebuild")!.click();
+      const t0 = Date.now();
+      await sleep(500);
+      while (document.body.classList.contains("busy") && Date.now() - t0 < 90_000) await sleep(250);
+      const ov = await window.mcs.gameOverview();
+      const states = ov.ok ? ov.value.songs.map((s) => s.state) : [];
+      report.checks.gameRebuildWorked = ov.ok && !!ov.value.lastBuild?.ok && states.every((s) => s === "BUILT");
+      (report as unknown as { gameBuild: unknown }).gameBuild = ov.ok ? { lastBuild: ov.value.lastBuild, states, ms: Date.now() - t0 } : ov;
+      await window.mcs.smokeShot("game-built");
+      report.ok = report.ok && report.checks.gameRebuildWorked;
+    }
+  } catch (e) {
+    report.errors.push(`game tab: ${String(e)}`);
+    report.ok = false;
+  }
   window.mcs.smokeReport(report);
 }

@@ -25,7 +25,8 @@ export interface ValidationReport {
 
 const prop = (ps: Property[], n: string) => ps.find((p) => p.name === n)?.value;
 
-export function validatePak(pakFile: string, game: GameAssets, profile: GestureProfile, expectedTracks: string[]): ValidationReport {
+/** `expectedTracks` (optional) must equal the tracks the overlay appends; every appended track must be in the pak either way. */
+export function validatePak(pakFile: string, game: GameAssets, profile: GestureProfile, expectedTracks?: string[]): ValidationReport {
   const errors: string[] = [];
   const warnings: string[] = [];
   const idx = readPakIndex(pakFile);
@@ -81,7 +82,8 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
     const after = listOf(cat);
     if (JSON.stringify(after.slice(0, before.length)) !== JSON.stringify(before)) errors.push("catalog overlay changed or reordered official entries");
     tracks.push(...after.slice(before.length));
-    if (JSON.stringify(tracks) !== JSON.stringify(expectedTracks)) errors.push(`catalog adds ${JSON.stringify(tracks)}, expected ${JSON.stringify(expectedTracks)}`);
+    if (!tracks.length) errors.push("catalog overlay adds no tracks");
+    if (expectedTracks && JSON.stringify(tracks) !== JSON.stringify(expectedTracks)) errors.push(`catalog adds ${JSON.stringify(tracks)}, expected ${JSON.stringify(expectedTracks)}`);
     for (const t of tracks) if (!packages.has(packageOf(t))) errors.push(`catalog entry ${t} is not in the pak`);
   }
 

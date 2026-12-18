@@ -9,8 +9,11 @@ import { ModManager } from "../core/manager/modManager";
 import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
 import { makeSineWav } from "../core/wav";
 import type { AudioFilePayload, Result, Settings } from "../shared/api";
+import { registerGameIpc } from "./game-integration";
 
 const SMOKE = process.argv.includes("--smoke-test");
+// Isolated data folder for automated runs (smoke tests), so they never touch the user's settings.
+if (process.env.MCS_USER_DATA) app.setPath("userData", process.env.MCS_USER_DATA);
 const AUDIO_FILTER = { name: "Audio (OGG, MP3, WAV)", extensions: ["ogg", "mp3", "wav"] };
 const ZIP_FILTER = { name: "Paczka utworu (ZIP)", extensions: ["zip"] };
 const PROJECT_FILTER = { name: "Projekt Maestro Custom Songs", extensions: [PROJECT_EXTENSION.slice(1)] };
@@ -209,6 +212,10 @@ ipcMain.handle("mods:remove", (_e, id: string) =>
   }),
 );
 
+// ------------------------------------------------------------------ IPC: Maestro (VR) tab
+
+registerGameIpc({ win: () => win, loadSettings, saveSettings, manager });
+
 // ------------------------------------------------------------------ smoke test (D2, automated)
 
 ipcMain.handle("smoke:info", async () => {
@@ -224,6 +231,17 @@ ipcMain.handle("smoke:info", async () => {
     }
   }
   return { enabled: true, fixtures };
+});
+
+ipcMain.handle("smoke:shot", async (_e, name: string) => {
+  if (!SMOKE || !/^[a-z0-9-]+$/.test(name)) return false;
+  win!.showInactive();
+  await new Promise((r) => setTimeout(r, 600));
+  const img = await win!.webContents.capturePage();
+  const out = join(app.getAppPath(), "out");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, `smoke-${name}.png`), img.toPNG());
+  return true;
 });
 
 ipcMain.on("smoke:report", async (_e, report: { ok: boolean }) => {
