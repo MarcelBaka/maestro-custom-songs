@@ -117,6 +117,21 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
       (report as unknown as { opened: unknown }).opened = { id: song.id, notes: editor.notes.length, audio: !!editor.peaks };
       await window.mcs.smokeShot("editor-opened");
       report.ok = report.ok && report.checks.openSongInEditor;
+      // auto-map on the opened song: tempo detection + generated notes, undoable in one step
+      if (song.hasAudio) {
+        editor.project.difficulties[editor.diffIndex]!.notes = [];
+        editor.project.timing = { bpm: 100, offsetMs: 0, snap: 4 };
+        (document.querySelector("#automap") as HTMLDetailsElement).open = true;
+        await window.mcs.smokeShot("automap-panel");
+        await editor.runAutoMap();
+        const generated = editor.notes.length;
+        const bpm = editor.project.timing.bpm;
+        await window.mcs.smokeShot("automap-result");
+        editor.undo();
+        report.checks.autoMap = generated > 0 && editor.notes.length === 0 && editor.project.timing.bpm === 100;
+        (report as unknown as { automap: unknown }).automap = { generated, bpm };
+        report.ok = report.ok && report.checks.autoMap;
+      }
     }
   } catch (e) {
     report.errors.push(`game tab: ${String(e)}`);

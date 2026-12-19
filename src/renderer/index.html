@@ -43,6 +43,15 @@
         <label title="Beats per minute of the song">Tempo <input id="bpm" type="number" min="20" max="400" step="0.01" /> BPM</label>
         <label title="Notes snap to this grid">Grid <select id="snap"></select> beat</label>
         <label><input type="checkbox" id="chk-metronome" /> Metronome</label>
+        <details class="more automap" id="automap">
+          <summary title="Place notes automatically where new sounds start">Auto-map…</summary>
+          <div class="automap-panel">
+            <label>Density <select id="automap-density"><option value="easy">Easy — about 1 note/s</option><option value="normal" selected>Normal — about 2 notes/s</option><option value="hard">Hard — about 3.5 notes/s</option></select></label>
+            <label><input type="checkbox" id="automap-tempo" checked /> Detect the tempo first</label>
+            <button id="btn-automap" class="primary">Generate notes</button>
+            <span class="muted">Replaces the notes of the current difficulty · Ctrl+Z undoes it</span>
+          </div>
+        </details>
         <span class="sep"></span>
         <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
         <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>

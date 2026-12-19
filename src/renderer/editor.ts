@@ -1,3 +1,4 @@
+import { analyzeOnsets, autoMap, estimateTempo, mixToMono, type Density } from "../core/automap";
 import { addNote, removeNoteNear } from "../core/editing";
 import type { ValidationIssue } from "../core/errors";
 import { newProject, snapLengthMs, snapMs, type ProjectFile } from "../core/project";
@@ -158,6 +159,7 @@ export class Editor {
     $("#btn-redo").onclick = () => this.redo();
     $<HTMLInputElement>("#chk-metronome").onchange = (e) => (this.engine.metronome = (e.target as HTMLInputElement).checked);
     $<HTMLInputElement>("#chk-hitsound").onchange = (e) => (this.engine.hitsounds = (e.target as HTMLInputElement).checked);
+    $("#btn-automap").onclick = () => void this.runAutoMap();
     $("#btn-export").onclick = () => this.export(true);
     $("#btn-export-noaudio").onclick = () => this.export(false);
 
@@ -229,6 +231,42 @@ export class Editor {
     this.scheduleValidation();
     for (const w of o.warnings) toast(w, "warn");
     toast(o.path ? `Opened ${o.source}` : `Opened ${o.source} as a new project — Save to keep your changes`);
+  }
+
+  /**
+   * Places notes where new sounds start (core/automap): optionally detects the tempo first, then fills the
+   * current difficulty. One edit, so Ctrl+Z restores the previous notes and tempo.
+   */
+  async runAutoMap(): Promise<void> {
+    const buf = this.engine.buffer;
+    if (!buf || !this.project.audio) return toast("Import a song first", "warn");
+    const density = $<HTMLSelectElement>("#automap-density").value as Density;
+    const detect = $<HTMLInputElement>("#automap-tempo").checked;
+    const d = this.project.difficulties[this.diffIndex]!;
+    if (d.notes.length && !confirm(`Replace the ${d.notes.length} notes in ${d.name} with generated ones? (Ctrl+Z undoes it)`)) return;
+    const btn = $<HTMLButtonElement>("#btn-automap");
+    btn.disabled = true;
+    btn.textContent = "Analysing…";
+    await new Promise((r) => setTimeout(r, 30)); // let the button repaint before the analysis blocks the thread
+    try {
+      const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+      const analysis = analyzeOnsets(mixToMono(channels), buf.sampleRate);
+      const timing = { ...this.project.timing };
+      if (detect) Object.assign(timing, estimateTempo(analysis));
+      const notes = autoMap(analysis, timing, { density, durationMs: this.durationMs });
+      this.edit((p) => {
+        p.timing = timing;
+        p.difficulties[this.diffIndex]!.notes = notes;
+      });
+      if (detect) this.tempoSet = true;
+      ($("#automap") as HTMLDetailsElement).open = false;
+      toast(notes.length ? `Placed ${notes.length} notes${detect ? ` at ${timing.bpm} BPM (offset ${timing.offsetMs} ms)` : ""} — listen through and adjust` : "No clear note onsets were found in this audio", notes.length ? "info" : "warn");
+    } catch (e) {
+      toast(`Auto-map failed: ${(e as Error).message}`, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Generate notes";
+    }
   }
 
   private async export(includeAudio: boolean): Promise<void> {
