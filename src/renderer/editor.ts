@@ -1,13 +1,17 @@
 import { analyzeOnsets, autoMap, estimateTempo, mixToMono, type Density } from "../core/automap";
-import { addNote, removeNoteNear } from "../core/editing";
+import { addNote, copyNotes, deleteNotes, mirrorNotes, noteKey, notesInBox, pasteNotes, removeNoteNear, shiftNotes } from "../core/editing";
+import { blocksGame, maestroIssues, type PlayIssue, type PlayIssueKind } from "../core/maestro-check";
+import { PlayAlong } from "../core/play-along";
+import { TAP_RESET_MS, tapTempo } from "../core/tap-tempo";
 import type { ValidationIssue } from "../core/errors";
-import { newProject, snapLengthMs, snapMs, type ProjectFile } from "../core/project";
+import { newProject, snapLengthMs, snapMs, sortNotes, type ProjectFile } from "../core/project";
 import { ALLOWED_SNAPS, type Note, type Timing } from "../core/types";
 import type { AudioFilePayload, OpenedProject, Result } from "../shared/api";
 import { AudioEngine } from "./audioEngine";
 import { History } from "./history";
 import { $, el, toast } from "./ui";
-import { computePeaks, draw, inGutter, laneAt, LANES, LAYOUT, msToX, xToMs, type View } from "./waveform";
+import { drawPreview, type Flash } from "./preview";
+import { computePeaks, draw, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, xToMs, type View } from "./waveform";
 
 export class Editor {
   project: ProjectFile = newProject();
@@ -26,6 +30,22 @@ export class Editor {
   private issues: ValidationIssue[] = [];
   private validateTimer: number | undefined;
   readonly canvas = $<HTMLCanvasElement>("#timeline");
+  /** Selected notes of the current difficulty (noteKey). */
+  readonly selection = new Set<string>();
+  private clipboard: Note[] = [];
+  private drag: { startMs: number; deltaMs: number } | null = null;
+  private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  private checks: { notes: Note[]; issues: PlayIssue[]; flags: Map<string, PlayIssueKind> } | null = null;
+  /** Game-style preview instead of the timeline. */
+  previewMode = false;
+  play: PlayAlong | null = null;
+  private flashes: Flash[] = [];
+  private taps: number[] = [];
+  private tapsOnAudio = false;
+  private lastTapAt = 0;
+  private tapTimer: number | undefined;
+  /** Thumbnails by cover path, so undo/redo of a cover change shows the right image. */
+  private readonly coverThumbs = new Map<string, string>();
 
   get notes(): Note[] {
     return this.project.difficulties[this.diffIndex]?.notes ?? [];
@@ -39,7 +59,10 @@ export class Editor {
     this.bindToolbar();
     this.bindCanvas();
     this.bindKeys();
-    this.engine.onEnded = () => this.refreshButtons();
+    this.engine.onEnded = () => {
+      this.refreshButtons();
+      if (this.previewMode) this.previewSummary();
+    };
     this.syncForm();
     const loop = () => {
       if (this.engine.playing) this.follow();
@@ -116,6 +139,8 @@ export class Editor {
       this.dirty = false;
       this.tempoSet = false;
       this.exported = false;
+      this.selection.clear();
+      if (this.previewMode) this.togglePreview();
       $("#audio-name").textContent = "no song loaded";
       this.syncForm();
       this.scheduleValidation();
@@ -153,6 +178,7 @@ export class Editor {
     $("#btn-stop").onclick = () => {
       this.engine.stop();
       this.view.startMs = -200;
+      if (this.previewMode) this.startPlayAlong();
       this.refreshButtons();
     };
     $("#btn-undo").onclick = () => this.undo();
@@ -160,6 +186,21 @@ export class Editor {
     $<HTMLInputElement>("#chk-metronome").onchange = (e) => (this.engine.metronome = (e.target as HTMLInputElement).checked);
     $<HTMLInputElement>("#chk-hitsound").onchange = (e) => (this.engine.hitsounds = (e.target as HTMLInputElement).checked);
     $("#btn-automap").onclick = () => void this.runAutoMap();
+    $("#btn-tap").onclick = () => this.tap();
+    $("#btn-preview").onclick = () => this.togglePreview();
+    $("#sel-mirror").onclick = () => this.mirrorSelection();
+    $("#sel-copy").onclick = () => this.copySelection();
+    $("#sel-delete").onclick = () => this.deleteSelection();
+    $("#sel-clear").onclick = () => { this.selection.clear(); this.syncForm(); };
+    $("#btn-cover").onclick = async () => {
+      const r = await window.mcs.openCover();
+      if (!r.ok) return toast(r.error, "error");
+      if (!r.value) return;
+      this.coverThumbs.set(r.value.path, r.value.dataUrl);
+      this.edit((p) => (p.cover = { path: r.value!.path }));
+      toast("Cover set — it is packed into the exported ZIP and shown in the game");
+    };
+    $("#btn-cover-remove").onclick = () => this.edit((p) => (p.cover = null));
     $("#btn-export").onclick = () => this.export(true);
     $("#btn-export-noaudio").onclick = () => this.export(false);
 
@@ -183,6 +224,7 @@ export class Editor {
     }
     $<HTMLSelectElement>("#difficulty").onchange = (e) => {
       this.diffIndex = Number((e.target as HTMLSelectElement).value);
+      this.selection.clear();
       this.syncForm();
     };
     $("#btn-add-diff").onclick = () => {
@@ -218,6 +260,9 @@ export class Editor {
     this.peaks = null;
     this.audioPath = null;
     this.engine.buffer = null;
+    this.selection.clear();
+    if (this.previewMode) this.togglePreview();
+    if (o.project.cover && o.coverDataUrl) this.coverThumbs.set(o.project.cover.path, o.coverDataUrl);
     $("#audio-name").textContent = "no song loaded";
     if (o.audio) {
       try {
@@ -242,8 +287,12 @@ export class Editor {
     if (!buf || !this.project.audio) return toast("Import a song first", "warn");
     const density = $<HTMLSelectElement>("#automap-density").value as Density;
     const detect = $<HTMLInputElement>("#automap-tempo").checked;
-    const d = this.project.difficulties[this.diffIndex]!;
-    if (d.notes.length && !confirm(`Replace the ${d.notes.length} notes in ${d.name} with generated ones? (Ctrl+Z undoes it)`)) return;
+    const all = $<HTMLSelectElement>("#automap-target").value === "all";
+    const targets: Array<{ id: string; name: string; level: number; density: Density }> = all
+      ? [{ id: "easy", name: "Easy", level: 3, density: "easy" }, { id: "normal", name: "Normal", level: 6, density: "normal" }, { id: "hard", name: "Hard", level: 9, density: "hard" }]
+      : [{ ...this.project.difficulties[this.diffIndex]!, density }];
+    const replaced = targets.map((t) => this.project.difficulties.find((d) => d.id === t.id)).filter((d) => d && d.notes.length);
+    if (replaced.length && !confirm(`Replace the notes in ${replaced.map((d) => `${d!.name} (${d!.notes.length})`).join(", ")} with generated ones? (Ctrl+Z undoes it)`)) return;
     const btn = $<HTMLButtonElement>("#btn-automap");
     btn.disabled = true;
     btn.textContent = "Analysing…";
@@ -253,14 +302,21 @@ export class Editor {
       const analysis = analyzeOnsets(mixToMono(channels), buf.sampleRate);
       const timing = { ...this.project.timing };
       if (detect) Object.assign(timing, estimateTempo(analysis));
-      const notes = autoMap(analysis, timing, { density, durationMs: this.durationMs });
+      const generated = targets.map((t) => ({ ...t, notes: autoMap(analysis, timing, { density: t.density, durationMs: this.durationMs }) }));
       this.edit((p) => {
         p.timing = timing;
-        p.difficulties[this.diffIndex]!.notes = notes;
+        for (const g of generated) {
+          const d = p.difficulties.find((x) => x.id === g.id);
+          if (d) d.notes = g.notes;
+          else p.difficulties.push({ id: g.id, name: g.name, level: g.level, notes: g.notes });
+        }
       });
       if (detect) this.tempoSet = true;
+      this.selection.clear();
       ($("#automap") as HTMLDetailsElement).open = false;
-      toast(notes.length ? `Placed ${notes.length} notes${detect ? ` at ${timing.bpm} BPM (offset ${timing.offsetMs} ms)` : ""} — listen through and adjust` : "No clear note onsets were found in this audio", notes.length ? "info" : "warn");
+      const total = generated.reduce((n, g) => n + g.notes.length, 0);
+      const what = generated.length > 1 ? generated.map((g) => `${g.name} ${g.notes.length}`).join(", ") + " notes" : `${total} notes`;
+      toast(total ? `Placed ${what}${detect ? ` at ${timing.bpm} BPM (offset ${timing.offsetMs} ms)` : ""} — listen through and adjust` : "No clear note onsets were found in this audio", total ? "info" : "warn");
     } catch (e) {
       toast(`Auto-map failed: ${(e as Error).message}`, "error");
     } finally {
@@ -316,6 +372,20 @@ export class Editor {
     document.title = `${this.dirty ? "• " : ""}${p.meta.title} — Maestro Custom Songs`;
     const d = p.difficulties[this.diffIndex];
     $("#note-count").textContent = `${this.notes.length} note${this.notes.length === 1 ? "" : "s"} in ${d?.name ?? "—"}`;
+    // the selection follows the notes; drop keys whose notes are gone (undo, delete, other difficulty)
+    const present = new Set(this.notes.map(noteKey));
+    for (const k of [...this.selection]) if (!present.has(k)) this.selection.delete(k);
+    $("#selection-bar").hidden = this.selection.size === 0;
+    $("#selection-count").textContent = `${this.selection.size} selected`;
+    this.renderMaestroChecks();
+    const thumb = p.cover ? this.coverThumbs.get(p.cover.path) : undefined;
+    const img = $<HTMLImageElement>("#cover-img");
+    img.hidden = !thumb;
+    if (thumb && img.src !== thumb) img.src = thumb;
+    $("#cover-none").hidden = !!p.cover;
+    $("#cover-none").textContent = "No cover — the game gets a generated one";
+    $("#btn-cover-remove").hidden = !p.cover;
+    if (p.cover && !thumb) { $("#cover-none").hidden = false; $("#cover-none").textContent = p.cover.path; }
     this.renderSteps();
   }
 
@@ -389,6 +459,13 @@ export class Editor {
   }
 
   render(): void {
+    if (this.previewMode) {
+      const pos = this.engine.positionMs();
+      for (const i of this.play?.update(pos) ?? []) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: "#ff6b6b", at: performance.now() });
+      this.flashes = this.flashes.filter((f) => performance.now() - f.at < 500);
+      drawPreview(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), positionMs: pos, play: this.play, flashes: this.flashes, now: performance.now() });
+      return;
+    }
     draw(this.canvas, {
       view: this.view,
       peaks: this.peaks,
@@ -396,14 +473,173 @@ export class Editor {
       timing: this.project.timing,
       notes: this.notes,
       positionMs: this.engine.positionMs(),
-      hover: this.hover,
+      hover: this.drag || this.box ? undefined : this.hover,
+      selected: this.selection,
+      flagged: this.maestroChecks().flags,
+      box: this.box ?? undefined,
+      dragDeltaMs: this.drag?.deltaMs,
     });
+  }
+
+  // ------------------------------------------------------------ Maestro checks
+
+  /** Maestro play checks of the current difficulty, recomputed only when its notes change. */
+  maestroChecks(): { issues: PlayIssue[]; flags: Map<string, PlayIssueKind> } {
+    if (this.checks?.notes !== this.notes) {
+      const issues = maestroIssues(this.notes);
+      const flags = new Map<string, PlayIssueKind>();
+      for (const i of issues) if (!flags.has(`${i.t}:${i.lane}`) || i.kind !== "dense") flags.set(`${i.t}:${i.lane}`, i.kind);
+      this.checks = { notes: this.notes, issues, flags };
+    }
+    return this.checks;
+  }
+
+  private renderMaestroChecks(): void {
+    const { issues, flags } = this.maestroChecks();
+    const blocking = [...flags.values()].filter((k) => k !== "dense").length;
+    const dense = [...flags.values()].filter((k) => k === "dense").length;
+    const w = $("#maestro-warnings");
+    w.textContent = blocking ? `⚠ ${blocking} note${blocking === 1 ? "" : "s"} Maestro can't play` + (dense ? ` · ${dense} very dense` : "") : dense ? `⚠ ${dense} very dense note${dense === 1 ? "" : "s"}` : "";
+    w.className = `maestro-warnings${blocking ? "" : " dense"}`;
+    const seen = new Set<string>();
+    const rows = issues.filter((i) => { const k = `${i.kind}:${i.t}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
+    $("#maestro-list").replaceChildren(...rows.map((i) => {
+      const li = el("li", { class: blocksGame(i) ? "" : "dense", title: "Click to jump there" }, `Maestro · ${fmt(i.t)} · ${LANES[i.lane]!.name}: ${i.message}`);
+      li.onclick = () => { this.view.startMs = i.t - 1000; this.engine.seek(i.t); };
+      return li;
+    }));
+  }
+
+  // ------------------------------------------------------------ selection
+
+  private setNotes(notes: Note[], select?: Set<string>): void {
+    this.edit((p) => (p.difficulties[this.diffIndex]!.notes = notes));
+    if (select) { this.selection.clear(); for (const k of select) this.selection.add(k); this.syncForm(); }
+  }
+
+  selectAll(): void {
+    this.selection.clear();
+    for (const n of this.notes) this.selection.add(noteKey(n));
+    this.syncForm();
+  }
+
+  mirrorSelection(): void {
+    if (!this.selection.size) return;
+    const r = mirrorNotes(this.notes, this.selection);
+    this.setNotes(r.notes, r.keys);
+  }
+
+  deleteSelection(): void {
+    if (!this.selection.size) return;
+    const n = this.selection.size;
+    this.setNotes(deleteNotes(this.notes, this.selection), new Set());
+    toast(`Deleted ${n} note${n === 1 ? "" : "s"}`);
+  }
+
+  copySelection(): void {
+    if (!this.selection.size) return;
+    this.clipboard = copyNotes(this.notes, this.selection);
+    toast(`Copied ${this.clipboard.length} note${this.clipboard.length === 1 ? "" : "s"} — Ctrl+V pastes at the playhead`);
+  }
+
+  paste(): void {
+    if (!this.clipboard.length) return toast("Nothing copied yet — select notes and press Ctrl+C", "warn");
+    const at = snapMs(this.project.timing, this.engine.positionMs());
+    const r = pasteNotes(this.notes, this.clipboard, at, this.durationMs);
+    if (!r.keys.size) return toast("The copied notes would land past the end of the song", "warn");
+    this.setNotes(r.notes, r.keys);
+  }
+
+  private lanesBetween(y0: number, y1: number): Set<number> {
+    const [a, b] = y0 <= y1 ? [y0, y1] : [y1, y0];
+    return new Set([0, 1, 2, 3].filter((l) => laneRowY(l) < b && laneRowY(l) + LAYOUT.laneH > a));
+  }
+
+  // ------------------------------------------------------------ tap tempo
+
+  /** One tap (button or T). Taps while the song plays also give the grid offset. */
+  tap(): void {
+    const playing = this.engine.playing;
+    const now = performance.now();
+    if (now - this.lastTapAt > TAP_RESET_MS || playing !== this.tapsOnAudio) this.taps = [];
+    this.lastTapAt = now;
+    this.tapsOnAudio = playing;
+    this.taps.push(playing ? this.engine.positionMs() : now);
+    const r = tapTempo(this.taps, playing);
+    const btn = $<HTMLButtonElement>("#btn-tap");
+    btn.classList.add("active");
+    btn.textContent = r ? `Tap · ${r.bpm}` : `Tap ${this.taps.length}/4`;
+    window.clearTimeout(this.tapTimer);
+    this.tapTimer = window.setTimeout(() => {
+      btn.classList.remove("active");
+      btn.textContent = "Tap";
+      const done = tapTempo(this.taps, this.tapsOnAudio);
+      if (done) this.commitTempo(done);
+      else if (this.taps.length) toast("Tap at least 4 times in the rhythm of the song", "warn");
+      this.taps = [];
+    }, 1500);
+  }
+
+  /** Applies a tapped tempo (and offset) as one undoable edit. */
+  commitTempo(t: { bpm: number; offsetMs?: number }): void {
+    this.edit((p) => {
+      p.timing.bpm = t.bpm;
+      if (t.offsetMs !== undefined) p.timing.offsetMs = t.offsetMs;
+    });
+    this.tempoSet = true;
+    toast(`Tempo set to ${t.bpm} BPM${t.offsetMs !== undefined ? `, grid offset ${t.offsetMs} ms` : ""}`);
+  }
+
+  // ------------------------------------------------------------ game-style preview
+
+  togglePreview(): void {
+    if (!this.previewMode && !this.engine.buffer) return toast("Import a song first", "warn");
+    this.previewMode = !this.previewMode;
+    const btn = $("#btn-preview");
+    btn.classList.toggle("active", this.previewMode);
+    btn.textContent = this.previewMode ? "✕ Exit preview" : "🎮 Game preview";
+    this.canvas.style.cursor = this.previewMode ? "default" : "pointer";
+    if (this.previewMode) {
+      this.startPlayAlong();
+      if (!this.engine.playing) void this.engine.play().then(() => this.refreshButtons());
+    } else {
+      if (this.engine.playing) this.engine.pause();
+      this.previewSummary();
+      this.play = null;
+      this.refreshButtons();
+    }
+  }
+
+  private startPlayAlong(): void {
+    this.play = new PlayAlong(sortNotes(this.notes), this.engine.positionMs());
+    this.flashes = [];
+  }
+
+  /** An arrow key in the preview: judged against the gestures reaching the hit line. */
+  previewHit(lane: number): void {
+    if (!this.play) return;
+    const r = this.play.hit(this.engine.positionMs(), lane);
+    const look = { perfect: ["Perfect", "#06d6a0"], good: ["Good", "#ffd166"], miss: ["Miss", "#ff6b6b"], wrong: ["✕", "#8a93a6"] }[r.judgement];
+    this.flashes.push({ lane, text: look[0]!, color: look[1]!, at: performance.now() });
+  }
+
+  private previewSummary(): void {
+    const p = this.play;
+    if (!p || p.counts.perfect + p.counts.good + p.counts.miss === 0) return;
+    toast(`Preview: ${p.counts.perfect} perfect, ${p.counts.good} good, ${p.counts.miss} missed — accuracy ${Math.round(p.accuracy * 100)}%, best combo ${p.maxCombo}`);
   }
 
   private bindCanvas(): void {
     const c = this.canvas;
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("mousemove", (e) => {
+      if (this.previewMode) return;
+      if (this.box) { this.box.x1 = e.offsetX; this.box.y1 = e.offsetY; return; }
+      if (this.drag) {
+        const step = 60000 / this.project.timing.bpm / this.project.timing.snap;
+        this.drag.deltaMs = Math.round((xToMs(this.view, e.offsetX) - this.drag.startMs) / step) * step;
+        return;
+      }
       const lane = laneAt(e.offsetY);
       if (lane === undefined || !this.peaks || inGutter(e.offsetX)) {
         this.hover = undefined;
@@ -412,12 +648,14 @@ export class Editor {
       }
       const ms = xToMs(this.view, e.offsetX);
       const hit = this.noteAt(ms, lane);
-      this.hover = hit ? { lane, ms: hit.t, remove: true } : { lane, ms: snapMs(this.project.timing, ms), remove: false };
-      c.style.cursor = "pointer";
-      c.title = hit ? "Click to remove this note" : `Click to add a ${LANES[lane]!.name} note`;
+      const selected = !!hit && this.selection.has(noteKey(hit));
+      this.hover = selected ? undefined : hit ? { lane, ms: hit.t, remove: true } : { lane, ms: snapMs(this.project.timing, ms), remove: false };
+      c.style.cursor = selected ? "grab" : "pointer";
+      c.title = selected ? "Drag to move the selected notes" : hit ? "Click to remove this note" : `Click to add a ${LANES[lane]!.name} note · Shift+drag to select`;
     });
     c.addEventListener("mouseleave", () => (this.hover = undefined));
     c.addEventListener("mousedown", (e) => {
+      if (this.previewMode) return;
       // no song yet: the timeline itself is the import button
       if (!this.peaks) return void $("#btn-audio").click();
       if (inGutter(e.offsetX)) return;
@@ -429,10 +667,35 @@ export class Editor {
       }
       if (e.button === 2) return this.removeNote(ms, lane);
       if (e.button !== 0) return;
+      // Shift+drag draws a selection box
+      if (e.shiftKey) { this.box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY }; return; }
+      const hit = this.noteAt(ms, lane);
+      // pressing on a selected note starts moving the whole selection
+      if (hit && this.selection.has(noteKey(hit))) { this.drag = { startMs: ms, deltaMs: 0 }; return; }
+      if (this.selection.size) { this.selection.clear(); this.syncForm(); }
       // click toggles: on a note it removes it, on an empty spot it adds one (Alt = hold)
-      if (this.noteAt(ms, lane)) this.removeNote(ms, lane);
+      if (hit) this.removeNote(ms, lane);
       else this.placeNote(ms, lane, e.altKey);
       this.hover = undefined;
+    });
+    window.addEventListener("mouseup", () => {
+      if (this.box) {
+        const b = this.box;
+        this.box = null;
+        const keys = notesInBox(this.notes, xToMs(this.view, Math.min(b.x0, b.x1)), xToMs(this.view, Math.max(b.x0, b.x1)), this.lanesBetween(b.y0, b.y1));
+        this.selection.clear();
+        for (const k of keys) this.selection.add(k);
+        this.syncForm();
+      }
+      if (this.drag) {
+        const d = this.drag;
+        this.drag = null;
+        if (d.deltaMs) {
+          const r = shiftNotes(this.notes, this.selection, d.deltaMs, this.durationMs);
+          if (r) this.setNotes(r.notes, r.keys);
+          else toast("Some selected notes would leave the song", "warn");
+        }
+      }
     });
     c.addEventListener(
       "wheel",
@@ -452,7 +715,25 @@ export class Editor {
 
   private bindKeys(): void {
     window.addEventListener("keydown", (e) => {
-      if ((e.target as HTMLElement).tagName === "INPUT" || !$("#tab-editor").classList.contains("active")) return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "SELECT" || !$("#tab-editor").classList.contains("active")) return;
+      const arrowLane = Object.entries(LANES).find(([, l]) => l.key === e.key);
+      if (this.previewMode && arrowLane && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        return this.previewHit(Number(arrowLane[0]));
+      }
+      if (e.key === "Escape") {
+        if (this.previewMode) this.togglePreview();
+        else if (this.selection.size) { this.selection.clear(); this.syncForm(); }
+        return;
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === "a") { e.preventDefault(); return this.selectAll(); }
+      if (e.ctrlKey && e.key.toLowerCase() === "c") { e.preventDefault(); return this.copySelection(); }
+      if (e.ctrlKey && e.key.toLowerCase() === "x") { e.preventDefault(); this.copySelection(); return this.deleteSelection(); }
+      if (e.ctrlKey && e.key.toLowerCase() === "v") { e.preventDefault(); return this.paste(); }
+      if ((e.key === "Delete" || e.key === "Backspace") && this.selection.size) { e.preventDefault(); return this.deleteSelection(); }
+      if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "t") return this.tap();
+      if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p") return this.togglePreview();
       if (e.code === "Space") {
         e.preventDefault();
         this.togglePlay();

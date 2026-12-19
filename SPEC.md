@@ -54,7 +54,12 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`.
 - ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
 - Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
-- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit. A starting point for manual editing, not a finished map **[decision]**.
+- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit; can fill Easy, Normal and Hard at once. A starting point for manual editing, not a finished map **[decision]**.
+- Maestro checks while mapping: hold notes and more than three notes at once (which the pak build refuses) are marked on the timeline and listed under Validation; gestures less than 100 ms apart are a warning only. They do not block the ZIP export, which stays game-independent **[decision]**.
+- Selection: Shift+drag box, Ctrl+A; move by dragging (snapped, refused past the song), copy/paste at the playhead, delete, mirror lanes (Up↔Down, Left↔Right) — each one undoable edit **[decision]**.
+- Tap tempo (button or T): median of the tap intervals; taps while the song plays also set the grid offset **[decision]**.
+- Game-style preview: gestures fall towards a hit line and the arrow keys are judged (perfect ±50 ms, good ±120 ms); an approximation for checking playability, not the real Maestro view **[decision]**.
+- Cover image (PNG/JPEG) chosen in the editor, packed as `cover.png`/`cover.jpg` (`song.json` `cover`); the `.mcsproj` gains an optional `cover` field — older projects open unchanged **[decision]**.
 
 ## 5. Mod manager (Stage 3)
 

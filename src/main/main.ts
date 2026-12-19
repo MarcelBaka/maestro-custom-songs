@@ -19,10 +19,14 @@ if (process.env.MCS_USER_DATA) app.setPath("userData", process.env.MCS_USER_DATA
 const AUDIO_FILTER = { name: "Audio (OGG, MP3, WAV)", extensions: ["ogg", "mp3", "wav"] };
 const ZIP_FILTER = { name: "Song package (ZIP)", extensions: ["zip"] };
 const PROJECT_FILTER = { name: "Maestro Custom Songs project", extensions: [PROJECT_EXTENSION.slice(1)] };
+const COVER_FILTER = { name: "Cover image (PNG, JPEG)", extensions: ["png", "jpg", "jpeg"] };
+const MAX_COVER_BYTES = 10 * 1024 * 1024;
 
 let win: BrowserWindow | null = null;
 /** Audio files the user picked (dialog or opened project). The renderer may only refer to these. */
 const allowedAudio = new Set<string>();
+/** Cover images the user picked or that came with an opened project/package. */
+const allowedCover = new Set<string>();
 
 // ------------------------------------------------------------------ settings
 
@@ -76,6 +80,23 @@ async function readAudio(path: string): Promise<AudioFilePayload> {
   return { path: resolve(path), name: basename(path), bytes: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer };
 }
 
+async function readCover(path: string): Promise<{ path: string; dataUrl: string }> {
+  const abs = resolve(path);
+  const buf = await readFile(abs);
+  if (buf.length > MAX_COVER_BYTES) throw new Error("the cover image is larger than 10 MB");
+  const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const jpeg = buf[0] === 0xff && buf[1] === 0xd8;
+  if (!png && !jpeg) throw new Error("the cover must be a PNG or JPEG image");
+  allowedCover.add(abs);
+  return { path: abs, dataUrl: `data:image/${png ? "png" : "jpeg"};base64,${buf.toString("base64")}` };
+}
+
+function requireAllowedCover(p: string): string {
+  const abs = resolve(p);
+  if (!allowedCover.has(abs)) throw new Error("The cover image was not chosen by the user");
+  return abs;
+}
+
 function requireAllowedAudio(p: string): string {
   const abs = resolve(p);
   if (!allowedAudio.has(abs)) throw new Error("The audio file was not chosen by the user");
@@ -98,15 +119,24 @@ ipcMain.handle("audio:open", () =>
  */
 async function openPackage(files: Map<string, Uint8Array>, source: string): Promise<OpenedProject> {
   const imported = projectFromPackage(files, sha256Hex);
+  const dir = join(app.getPath("userData"), "imported", `${imported.project.meta.id}-${Date.now()}`);
   let audio: AudioFilePayload | null = null;
   if (imported.audioFile) {
-    const dir = join(app.getPath("userData"), "imported", `${imported.project.meta.id}-${Date.now()}`);
     await mkdir(dir, { recursive: true });
     const target = join(dir, imported.audioFile);
     await writeFile(target, files.get(imported.audioFile)!);
     audio = await readAudio(target);
   }
-  return { project: imported.project, path: null, audio, source, warnings: imported.warnings };
+  let coverDataUrl: string | null = null;
+  if (imported.coverFile) {
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, imported.coverFile);
+    await writeFile(target, files.get(imported.coverFile)!);
+    const c = await readCover(target);
+    imported.project.cover = { path: c.path };
+    coverDataUrl = c.dataUrl;
+  }
+  return { project: imported.project, path: null, audio, source, warnings: imported.warnings, coverDataUrl };
 }
 
 ipcMain.handle("project:open", () =>
@@ -124,7 +154,20 @@ ipcMain.handle("project:open", () =>
       const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
       if (existsSync(abs)) audio = await readAudio(abs);
     }
-    return { project, path, audio, source: basename(path), warnings: [] };
+    const warnings: string[] = [];
+    let coverDataUrl: string | null = null;
+    if (project.cover) {
+      const abs = isAbsolute(project.cover.path) ? project.cover.path : resolve(dirname(path), project.cover.path);
+      try {
+        const c = await readCover(abs);
+        project.cover = { path: c.path }; // absolute from here on; Save makes it relative again
+        coverDataUrl = c.dataUrl;
+      } catch {
+        warnings.push(`The cover image ${project.cover.path} was not found — choose it again`);
+        project.cover = null;
+      }
+    }
+    return { project, path, audio, source: basename(path), warnings, coverDataUrl };
   }),
 );
 
@@ -158,6 +201,11 @@ ipcMain.handle("project:save", (_e, project: ProjectFile, path: string | null, a
       copy.audio.path = isAbsolute(rel) ? abs : rel; // other drive → keep absolute
       copy.audio.sha256 = sha256Hex(new Uint8Array(await readFile(abs)));
     }
+    if (copy.cover) {
+      const abs = requireAllowedCover(copy.cover.path);
+      const rel = relative(dirname(target), abs);
+      copy.cover.path = isAbsolute(rel) ? abs : rel;
+    }
     await writeFile(target, serializeProject(copy), "utf8");
     return { path: target, project: copy };
   }),
@@ -165,12 +213,21 @@ ipcMain.handle("project:save", (_e, project: ProjectFile, path: string | null, a
 
 ipcMain.handle("project:validate", (_e, project: ProjectFile) => validateProject(project));
 
+ipcMain.handle("cover:open", () =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [COVER_FILTER], title: "Choose a cover image" });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return readCover(r.filePaths[0]);
+  }),
+);
+
 ipcMain.handle("export:zip", (_e, project: ProjectFile, audioAbs: string, includeAudio: boolean) =>
   guard(async () => {
     const abs = requireAllowedAudio(audioAbs);
     const audio = new Uint8Array(await readFile(abs));
     const projectForExport: ProjectFile = { ...project, audio: project.audio ? { ...project.audio, path: abs } : null };
-    const result = exportPackage(projectForExport, audio, { includeAudio }); // throws (blocks) on any validation issue
+    const cover = project.cover ? new Uint8Array(await readFile(requireAllowedCover(project.cover.path))) : null;
+    const result = exportPackage(projectForExport, audio, { includeAudio, cover }); // throws (blocks) on any validation issue
     const r = await dialog.showSaveDialog(win!, { defaultPath: result.fileName, filters: [ZIP_FILTER] });
     if (r.canceled || !r.filePath) return null;
     await writeFile(r.filePath, result.zip);
