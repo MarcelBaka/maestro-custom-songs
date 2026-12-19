@@ -19,6 +19,7 @@ import type { AppBuildResult } from "../../unreal-adapter/src/song-builder";
 import { songStates, type LastBuild } from "../../unreal-adapter/src/song-states";
 import { findMaestro, MAESTRO_LAUNCH_URL } from "../../unreal-adapter/src/steam";
 import type { GameOverview, Result, Settings } from "../shared/api";
+import { BuildCoordinator } from "./build-coordinator";
 
 interface Deps {
   win: () => BrowserWindow | null;
@@ -31,7 +32,6 @@ const stateDir = () => join(app.getPath("userData"), "unreal");
 const buildDir = () => join(stateDir(), "build");
 const lastBuildFile = () => join(buildDir(), "app-build.json");
 const log = () => new EventLog(join(stateDir(), "logs", "unreal.log"));
-let building: Promise<AppBuildResult> | null = null;
 
 function ffmpegPath(s: Settings) {
   return s.ffmpegPath || "ffmpeg";
@@ -94,7 +94,7 @@ export function registerGameIpc(d: Deps) {
       gameRoot: s.gameRoot ?? "",
       status,
       songs: rows,
-      building: !!building,
+      building: builds.isRunning,
       buildPending: !!s.buildPending,
       lastBuild: last ? { ok: last.ok, pakSha256: last.pakSha256, error: last.error, warnings: last.raw?.validation?.warnings ?? [], pakPath: join(buildDir(), DEFAULT_PAK_NAME) } : null,
       ffmpeg: ffmpegAvailable(ffmpegPath(s)),
@@ -103,37 +103,51 @@ export function registerGameIpc(d: Deps) {
     };
   }
 
-  function runBuild(): Promise<AppBuildResult> {
-    if (building) return building;
+  /** One pak build from the songs as they are now (the snapshot is taken here). */
+  async function buildPak(): Promise<AppBuildResult> {
     const s = d.loadSettings();
     const st = installer(s);
-    building = (async () => {
-      const status = await st.status();
-      if (status.compat === "NOT_FOUND") throw new GameInstallError("E_GAME_NOT_FOUND", "Maestro not found");
-      if (!status.profile) throw new GameInstallError("E_INCOMPATIBLE_BUILD", "this Maestro build is not supported (the game was probably updated)");
-      const installed = await d.manager().listInstalled();
-      const disabled = new Set(s.disabledSongs ?? []);
-      const candidates = installed.filter((x) => x.valid && x.hasAudio && !disabled.has(x.id)).map((x) => ({ id: x.id, dir: join(s.songsRoot, x.id) }));
-      const versions = Object.fromEntries(installed.map((x) => [x.id, x.version]));
-      log().info("build started", { songs: candidates.map((c) => c.id) });
-      mkdirSync(buildDir(), { recursive: true });
-      const result = await new Promise<AppBuildResult>((resolve) => {
-        const child = fork(join(__dirname, "unreal-worker.js"), [], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
-        let settled = false;
-        child.on("message", (m: { type: string; step?: string; done?: number; total?: number; result?: AppBuildResult }) => {
-          if (m.type === "progress") d.win()?.webContents.send("game:progress", { step: m.step, done: m.done, total: m.total });
-          if (m.type === "result" && m.result) { settled = true; resolve(m.result); }
-        });
-        child.on("exit", (code) => { if (!settled) resolve({ ok: false, checks: [], error: `build worker exited with code ${code}` }); });
-        child.send({ pakDir: resolveLayout(s.gameRoot!).pakDir, candidates, profileId: status.profile!.gestureProfile, outDir: buildDir(), orchestra: s.orchestraMode ?? "reference", ffmpeg: ffmpegPath(s) });
+    const status = await st.status();
+    if (status.compat === "NOT_FOUND") throw new GameInstallError("E_GAME_NOT_FOUND", "Maestro not found");
+    if (!status.profile) throw new GameInstallError("E_INCOMPATIBLE_BUILD", "this Maestro build is not supported (the game was probably updated)");
+    const installed = await d.manager().listInstalled();
+    const disabled = new Set(s.disabledSongs ?? []);
+    const candidates = installed.filter((x) => x.valid && x.hasAudio && !disabled.has(x.id)).map((x) => ({ id: x.id, dir: join(s.songsRoot, x.id) }));
+    const versions = Object.fromEntries(installed.map((x) => [x.id, x.version]));
+    log().info("build started", { songs: candidates.map((c) => c.id) });
+    mkdirSync(buildDir(), { recursive: true });
+    const result = await new Promise<AppBuildResult>((resolve) => {
+      const child = fork(join(__dirname, "unreal-worker.js"), [], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+      let settled = false;
+      child.on("message", (m: { type: string; step?: string; done?: number; total?: number; result?: AppBuildResult }) => {
+        if (m.type === "progress") d.win()?.webContents.send("game:progress", { step: m.step, done: m.done, total: m.total });
+        if (m.type === "result" && m.result) { settled = true; resolve(m.result); }
       });
-      writeFileSync(lastBuildFile(), JSON.stringify({ ...result, versions } satisfies StoredBuild, null, 2));
-      d.saveSettings({ ...d.loadSettings(), buildPending: false });
-      if (result.ok) log().info("build finished", { sha256: result.build?.pakSha256, songs: result.build?.songs.map((x) => x.id), warnings: result.validation?.warnings });
-      else log().error("build failed", { error: result.error, checks: result.checks.filter((c) => !c.ok), errors: result.validation?.errors });
-      return result;
-    })().finally(() => { building = null; });
-    return building;
+      child.on("exit", (code) => { if (!settled) resolve({ ok: false, checks: [], error: `build worker exited with code ${code}` }); });
+      child.send({ pakDir: resolveLayout(s.gameRoot!).pakDir, candidates, profileId: status.profile!.gestureProfile, outDir: buildDir(), orchestra: s.orchestraMode ?? "reference", ffmpeg: ffmpegPath(s) });
+    });
+    writeFileSync(lastBuildFile(), JSON.stringify({ ...result, versions } satisfies StoredBuild, null, 2));
+    if (result.ok) log().info("build finished", { sha256: result.build?.pakSha256, songs: result.build?.songs.map((x) => x.id), warnings: result.validation?.warnings });
+    else log().error("build failed", { error: result.error, checks: result.checks.filter((c) => !c.ok), errors: result.validation?.errors });
+    return result;
+  }
+
+  // Changes made while a build runs keep the pak pending (and trigger another automatic build) instead of
+  // being cleared by the build that started before them — see build-coordinator.ts.
+  const builds = new BuildCoordinator(
+    buildPak,
+    {
+      onSettled: (fresh) => { if (fresh) d.saveSettings({ ...d.loadSettings(), buildPending: false }); },
+      rebuildAfterStale: () => { const s = d.loadSettings(); return s.autoRebuild !== false && !!s.gameRoot; },
+      onError: (e) => log().warn("auto rebuild skipped", { error: (e as Error).message }),
+    },
+    !!d.loadSettings().buildPending,
+  );
+  const runBuild = () => builds.run();
+  /** Marks the pak as out of date (persisted, and counted for builds already running). */
+  function markPending(extra: Partial<Settings> = {}) {
+    builds.markChanged();
+    d.saveSettings({ ...d.loadSettings(), ...extra, buildPending: true });
   }
 
   ipcMain.handle("game:overview", () => guard(overview));
@@ -162,7 +176,7 @@ export function registerGameIpc(d: Deps) {
       const s = d.loadSettings();
       const set = new Set(s.disabledSongs ?? []);
       if (enabled) set.delete(id); else set.add(id);
-      d.saveSettings({ ...s, disabledSongs: [...set], buildPending: true });
+      markPending({ disabledSongs: [...set] });
       return overview();
     }),
   );
@@ -170,7 +184,8 @@ export function registerGameIpc(d: Deps) {
   ipcMain.handle("game:setOptions", (_e, o: { autoRebuild?: boolean; orchestraMode?: Settings["orchestraMode"] }) =>
     guard(async () => {
       const s = d.loadSettings();
-      d.saveSettings({ ...s, ...o, buildPending: o.orchestraMode && o.orchestraMode !== s.orchestraMode ? true : s.buildPending });
+      if (o.orchestraMode && o.orchestraMode !== s.orchestraMode) markPending(o);
+      else d.saveSettings({ ...s, ...o });
       return overview();
     }),
   );
@@ -178,8 +193,8 @@ export function registerGameIpc(d: Deps) {
   /** Called by the renderer after any change on the Mods tab. */
   ipcMain.handle("game:songsChanged", () =>
     guard(async () => {
+      markPending();
       const s = d.loadSettings();
-      d.saveSettings({ ...s, buildPending: true });
       if (s.autoRebuild !== false && s.gameRoot) void runBuild().catch((e) => log().warn("auto rebuild skipped", { error: (e as Error).message }));
       return true as const;
     }),
@@ -191,8 +206,8 @@ export function registerGameIpc(d: Deps) {
     guard(async () => {
       const s = d.loadSettings();
       let last = readLastBuild();
-      if (!last?.ok || s.buildPending) {
-        await runBuild();
+      if (!last?.ok || s.buildPending || builds.isRunning) {
+        await builds.runUntilFresh(); // never installs a pak built before the latest song change
         last = readLastBuild();
       }
       if (!last?.ok || !last.raw?.build) throw new Error(`nothing to install: ${last?.error ?? "build failed"}`);
