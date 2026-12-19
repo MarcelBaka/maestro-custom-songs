@@ -1,5 +1,6 @@
 import { addNote } from "../core/editing";
 import type { Editor } from "./editor";
+import { LAYOUT } from "./waveform";
 
 /**
  * Automated check of D2/D4 inside the real Electron renderer (npm run smoke):
@@ -10,6 +11,8 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   const report: { ok: boolean; formats: Record<string, unknown>; checks: Record<string, boolean>; errors: string[] } = { ok: false, formats: {}, checks: {}, errors: [] };
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
+    editor.render();
+    await window.mcs.smokeShot("editor-empty");
     for (const f of fixtures) {
       try {
         await editor.loadAudio({ path: f.name, name: f.name, bytes: f.bytes });
@@ -55,6 +58,18 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
     editor.undo();
     report.checks.undoWorks = cleared && editor.notes.length === n0;
 
+    // a real mouse click on the Up lane adds a note there; a second click on it removes it
+    const rect = editor.canvas.getBoundingClientRect();
+    const clickAt = (x: number, y: number) =>
+      editor.canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: rect.left + 1 + x, clientY: rect.top + 1 + y }));
+    const cx = LAYOUT.gutter + 120;
+    const cy = LAYOUT.rulerH + LAYOUT.waveH + LAYOUT.laneH / 2; // first row = Up (lane 3)
+    const before = editor.notes.length;
+    clickAt(cx, cy);
+    const added = editor.notes.length === before + 1 && editor.notes.some((n) => n.lane === 3);
+    clickAt(cx, cy);
+    report.checks.clickAddsAndRemovesNote = added && editor.notes.length === before;
+
     // leave a representative state on screen for the screenshot
     editor.project.difficulties[0]!.notes = [
       { t: 0, lane: 0, type: "tap" }, { t: 250, lane: 1, type: "tap" }, { t: 500, lane: 2, type: "hold", durationMs: 500 },
@@ -89,6 +104,19 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
       (report as unknown as { gameBuild: unknown }).gameBuild = ov.ok ? { lastBuild: ov.value.lastBuild, states, ms: Date.now() - t0 } : ov;
       await window.mcs.smokeShot("game-built");
       report.ok = report.ok && report.checks.gameRebuildWorked;
+    }
+    // opening an installed song in the editor (read-only; only runs when the songs folder has one)
+    const list = await window.mcs.modsInstalled();
+    const song = list.ok ? list.value.find((x) => x.valid) : undefined;
+    if (song) {
+      editor.dirty = false;
+      document.querySelector<HTMLButtonElement>('nav button[data-tab="editor"]')?.click();
+      await editor.openSong(song.id);
+      await sleep(400);
+      report.checks.openSongInEditor = editor.project.meta.id === song.id && editor.project.difficulties.length > 0 && (!song.hasAudio || !!editor.peaks) && editor.projectPath === null;
+      (report as unknown as { opened: unknown }).opened = { id: song.id, notes: editor.notes.length, audio: !!editor.peaks };
+      await window.mcs.smokeShot("editor-opened");
+      report.ok = report.ok && report.checks.openSongInEditor;
     }
   } catch (e) {
     report.errors.push(`game tab: ${String(e)}`);

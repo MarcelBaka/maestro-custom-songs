@@ -1,14 +1,16 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CustomSongsError } from "../core/errors";
 import { exportPackage, validateProject } from "../core/exporter";
 import { sha256Hex } from "../core/hash";
-import { ModManager } from "../core/manager/modManager";
+import { projectFromPackage } from "../core/importer";
+import { ModManager, SONG_ID_RE } from "../core/manager/modManager";
 import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
 import { makeSineWav } from "../core/wav";
-import type { AudioFilePayload, Result, Settings } from "../shared/api";
+import { safeUnzip } from "../core/zip";
+import type { AudioFilePayload, OpenedProject, Result, Settings } from "../shared/api";
 import { registerGameIpc } from "./game-integration";
 
 const SMOKE = process.argv.includes("--smoke-test");
@@ -90,18 +92,54 @@ ipcMain.handle("audio:open", () =>
   }),
 );
 
+/**
+ * Opens a song package (exported ZIP or installed folder) as a new, unsaved editor project. The audio is
+ * copied to the app's data folder, so the project keeps working after the song is updated or removed.
+ */
+async function openPackage(files: Map<string, Uint8Array>, source: string): Promise<OpenedProject> {
+  const imported = projectFromPackage(files, sha256Hex);
+  let audio: AudioFilePayload | null = null;
+  if (imported.audioFile) {
+    const dir = join(app.getPath("userData"), "imported", `${imported.project.meta.id}-${Date.now()}`);
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, imported.audioFile);
+    await writeFile(target, files.get(imported.audioFile)!);
+    audio = await readAudio(target);
+  }
+  return { project: imported.project, path: null, audio, source, warnings: imported.warnings };
+}
+
 ipcMain.handle("project:open", () =>
-  guard(async () => {
-    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [PROJECT_FILTER] });
+  guard(async (): Promise<OpenedProject | null> => {
+    const r = await dialog.showOpenDialog(win!, {
+      properties: ["openFile"],
+      filters: [{ name: "Project or song package", extensions: [PROJECT_EXTENSION.slice(1), "zip"] }, PROJECT_FILTER, ZIP_FILTER],
+    });
     if (r.canceled || !r.filePaths[0]) return null;
     const path = r.filePaths[0];
+    if (path.toLowerCase().endsWith(".zip")) return openPackage(safeUnzip(new Uint8Array(await readFile(path))), basename(path));
     const project = parseProject(await readFile(path, "utf8"));
     let audio: AudioFilePayload | null = null;
     if (project.audio) {
       const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
       if (existsSync(abs)) audio = await readAudio(abs);
     }
-    return { project, path, audio };
+    return { project, path, audio, source: basename(path), warnings: [] };
+  }),
+);
+
+// Opens an installed song from CustomSongs/<id>/ (read only: the folder itself is never changed).
+ipcMain.handle("project:openSong", (_e, id: string) =>
+  guard(async () => {
+    if (typeof id !== "string" || !SONG_ID_RE.test(id)) throw new Error("invalid song id");
+    const dir = join(loadSettings().songsRoot, id);
+    const files = new Map<string, Uint8Array>();
+    for (const name of await readdir(dir)) {
+      if (name.startsWith(".")) continue; // receipts and other manager files
+      const p = join(dir, name);
+      if ((await stat(p)).isFile()) files.set(name, new Uint8Array(await readFile(p)));
+    }
+    return openPackage(files, `CustomSongs/${id}`);
   }),
 );
 

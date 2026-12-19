@@ -18,6 +18,10 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("nav button[data-
 }
 
 editor.init();
+mods.onEdit = (id) => {
+  document.querySelector<HTMLButtonElement>('nav button[data-tab="editor"]')?.click();
+  void editor.openSong(id);
+};
 mods.init();
 game.init();
 window.addEventListener("beforeunload", (e) => {

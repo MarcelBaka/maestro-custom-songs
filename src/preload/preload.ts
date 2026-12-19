@@ -6,6 +6,7 @@ const call = (ch: string) => (...args: unknown[]) => ipcRenderer.invoke(ch, ...a
 const api: McsApi = {
   openAudio: call("audio:open") as McsApi["openAudio"],
   openProject: call("project:open") as McsApi["openProject"],
+  openSongInEditor: call("project:openSong") as McsApi["openSongInEditor"],
   saveProject: call("project:save") as McsApi["saveProject"],
   validateProject: call("project:validate") as McsApi["validateProject"],
   exportZip: call("export:zip") as McsApi["exportZip"],
