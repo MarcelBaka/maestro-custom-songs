@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { withSongsLock } from "../../src/core/manager/lock";
 import { BASE_CATALOG } from "./catalog-probe";
@@ -278,8 +278,8 @@ export class GameInstaller {
     const dir = this.opts.saveGamesDir === undefined ? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "Maestro", "Saved", "SaveGames") : null) : this.opts.saveGamesDir;
     if (!dir || !existsSync(dir) || (existsSync(this.saveBackupsDir) && readdirSync(this.saveBackupsDir).length)) return;
     const dest = join(this.saveBackupsDir, new Date().toISOString().replace(/[:.]/g, "-"));
-    cpSync(dir, dest, { recursive: true });
-    this.log.info("saved games copied before first install", { from: dir, to: dest });
+    const copied = copyDirSync(dir, dest);
+    this.log.info("saved games copied before first install", { from: dir, to: dest, files: copied });
   }
 
   private storeBackup(source: string, sha: string): string {
@@ -382,4 +382,21 @@ export class GameInstaller {
     if (mod.state === "FOREIGN" || mod.state === "MODIFIED") return { recovered, action: `left ${mod.state.toLowerCase()} file untouched — remove it manually if it is not needed` };
     return { recovered, action: mod.state === "INSTALLED_STALE" ? "game was updated: rebuild against the new build, or remove the mod" : "nothing to repair" };
   }
+}
+
+/**
+ * Recursive folder copy built on mkdirSync/readdirSync/copyFileSync. Not fs.cpSync: its native Windows
+ * implementation in some Node versions mishandles non-ASCII paths (the CI runner's Node 22 left the backup
+ * folder empty for a path containing "ą"), and save backups must work for any user profile name.
+ * Returns the number of files copied.
+ */
+export function copyDirSync(from: string, to: string): number {
+  mkdirSync(to, { recursive: true });
+  let files = 0;
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, e.name), dst = join(to, e.name);
+    if (e.isDirectory()) files += copyDirSync(src, dst);
+    else if (e.isFile()) { copyFileSync(src, dst); files++; }
+  }
+  return files;
 }
