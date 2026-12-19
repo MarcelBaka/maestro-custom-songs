@@ -1,52 +1,76 @@
 # Maestro Custom Songs
 
-Edytor beatmap, menedżer modów i runtime referencyjny dla własnych utworów do Maestro. Specyfikacja: [SPEC.md](SPEC.md).
+A beatmap editor, mod manager and reference runtime for custom songs in Maestro. Specification: [SPEC.md](SPEC.md).
 
-## Status integracji z grą
+## Game integration status
 
-Badany build Maestro (Steam app 2701700, build **27226664**) działa na **Unreal Engine 4.27** (PCVR, OpenXR/OpenVR) — szczegóły w [unity-plugin/docs/game-builds.md](unity-plugin/docs/game-builds.md).
+The Maestro build we examined (Steam app 2701700, build **27226664**) runs on **Unreal Engine 4.27** (PCVR). Details are in [docs/unreal-probe-report.md](docs/unreal-probe-report.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-- **Unity jest środowiskiem testowym**, nie celem integracji: scena referencyjna sprawdza, że paczki z `CustomSongs/` ładują się i grają względem zegara DSP.
-- Utwory **nie pojawiają się jeszcze w grze**. Działający adapter Unreal to osobny kamień milowy (SPEC §7, M-UE). Istnieje udokumentowana ścieżka PAK dla poprzedniego buildu Maestro; zgodność z 27226664 wymaga weryfikacji. Preferujemy analizę i generator PAK, a UE4SS tylko w razie potrzeby. Do czasu potwierdzenia aktywny jest wyłącznie `NullGameAdapter`; żadnych patchy.
-- **Następne zadanie dla Claude Code: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md)** — źródła, analiza buildu, adapter beatmap, PAK, test PCVR i integracja z menedżerem. Zacznij od etapu A.
-- Odwzorowanie torów/nut na gesty dyrygenckie zostanie ustalone dopiero po potwierdzeniu kontraktu gry. Formaty `song.json`, `*.beatmap.json`, `index.json` i projekty `.mcsproj` pozostają kompatybilne.
+- **Done, not yet verified in VR:** the app builds a `MaestroCustomSongs_P.pak` from the installed songs (our own UE 4.27 assets: SoundWave, SoundCue, ScoreAsset, MaestroMapAsset, TrackAsset, a cover and an overlay of the `DA_Tracks` catalog). It validates the pak offline and installs it to the game's `Content/Paks/~mods`, with backups, recovery and a lock while the game is running. The original game files are never modified.
+- **Still to confirm in a headset:** whether the game mounts the pak, shows the song and plays it correctly. See [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md). Until then the integration is marked experimental (`COMPATIBLE_STATIC`).
+- Lane mapping: lane 0=Down, 1=Left, 2=Right, 3=Up (token values read from the game). Hold notes are not supported because the game has no hold gesture; the build reports them instead of dropping them.
+- **Unity is a test environment** for the runtime, not part of the game. The C# `NullGameAdapter` is unchanged.
+- The `song.json`, `*.beatmap.json` and `index.json` formats and `.mcsproj` projects are unchanged.
 
-## Zasady menedżera
+Progress and test results: [RAPORT.md](RAPORT.md). Problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-- Zmienia tylko utwory, które sam zainstalował (poprawny `.install.json` zgodny z `song.json` i nazwą katalogu). Utwory dodane ręcznie są widoczne jako „Dodany ręcznie” i nie da się ich nadpisać, zaktualizować ani usunąć z aplikacji (`E_INSTALL_CONFLICT`).
-- Aktualizacja do wydania bez audio przenosi dotychczasowy plik, jeśli jego SHA-256 pasuje; w przeciwnym razie prosi o „Wskaż audio do aktualizacji” i nie rusza zainstalowanej wersji.
-- Zapisy w `CustomSongs/` są wykonywane pod wspólną blokadą (`CustomSongs/.lock`); odświeżanie listy tylko czyta.
+## Maestro (VR) quick start
 
-| Katalog | Zawartość |
+1. **Mod Manager:** install songs (from the index or a ZIP). ffmpeg must be on PATH.
+2. **Maestro (VR):** **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (with the game closed) → **Launch Maestro**.
+3. To roll back: **Remove Custom Songs Mod**. For problems: **Repair Installation**, **View Logs**, **Collect Diagnostics**.
+
+## Manager rules
+
+- It changes only songs it installed itself (a valid `.install.json` that matches `song.json` and the folder name). Manually added songs show as "Added manually" and cannot be overwritten, updated or removed from the app (`E_INSTALL_CONFLICT`).
+- Updating to a release without audio carries over the existing file if its SHA-256 matches. Otherwise it asks for "Choose Audio for Update" and leaves the installed version alone.
+- Writes to `CustomSongs/` happen under a shared lock (`CustomSongs/.lock`); refreshing the list only reads.
+
+| Folder | Contents |
 |---|---|
-| `schemas/` | 3 schematy JSON (song, beatmap, index) — źródło prawdy |
-| `fixtures/contracts/` | wspólne przypadki walidacji dla TS i C# (`cases.json`) |
-| `fixtures/audio/` | syntetyczne próbki OGG/MP3/WAV (`npm run fixtures:audio`, wymaga ffmpeg) |
-| `src/core/` | walidator, ZIP (bezpieczne ścieżki), eksport, menedżer modów z transakcjami |
-| `src/main`, `src/preload`, `src/renderer` | aplikacja Electron (edytor + menedżer) |
-| `unity-plugin/package/` | biblioteka C# `Maestro.CustomSongs` jako pakiet Unity (bez zależności) |
-| `unity-plugin/dotnet/` | projekt .NET tej biblioteki i testy xUnit |
-| `unity-plugin/unity/` | projekt Unity — środowisko testowe: scena referencyjna i testy PlayMode |
-| `unity-plugin/docs/game-builds.md` | rozpoznanie buildu gry (Etap 5) |
+| `schemas/` | 3 JSON schemas (song, beatmap, index), the source of truth |
+| `fixtures/contracts/` | shared validation cases for TS and C# (`cases.json`) |
+| `fixtures/audio/` | synthetic OGG/MP3/WAV samples (`npm run fixtures:audio`, needs ffmpeg) |
+| `src/core/` | validator, ZIP (safe paths), export, transactional mod manager |
+| `src/main`, `src/preload`, `src/renderer` | Electron app (editor and manager) |
+| `unity-plugin/package/` | the `Maestro.CustomSongs` C# library as a Unity package (no dependencies) |
+| `unity-plugin/dotnet/` | .NET project for that library and xUnit tests |
+| `unity-plugin/unity/` | Unity project, the test environment: reference scene and PlayMode tests |
+| `unity-plugin/docs/game-builds.md` | game build analysis (Stage 5) |
+| `unreal-adapter/` | Unreal adapter: UE 4.27 PAK and package reader/writer, beatmap and audio conversion, asset generator, validator, game installer, Steam detection |
+| `docs/` | M-UE plan, probe report, VR test guide, compatibility, troubleshooting |
 
-## Uruchomienie
+## Running
 
 ```powershell
 npm install
-npm start                 # aplikacja Electron
+npm start                 # Electron app
 npm run typecheck
-npm test                  # vitest: kontrakty, ZIP, eksport, menedżer, edycja
-npm run test:dotnet       # xUnit: walidator C#, biblioteka, harmonogram DSP, integracja
-npm run smoke             # Electron: dekodowanie i odtwarzanie OGG/MP3/WAV, waveform, metronom, cofanie
-npm run pipeline          # eksport → instalacja z lokalnego indeksu → dotnet → Unity PlayMode
+npm test                  # vitest: contracts, ZIP, export, manager, editing
+npm run test:dotnet       # xUnit: C# validator, library, DSP scheduler, integration
+npm run smoke             # Electron: OGG/MP3/WAV decoding and playback, waveform, metronome, undo
+npm run pipeline          # export → install from a local index → dotnet → Unity PlayMode
+npm run unreal:probe -- "D:\Steam\steamapps\common\Maestro"            # game build analysis (read-only)
+npm run unreal:test-song                                                 # synthetic song mcs_test_001
+npm run unreal:build -- "D:\Steam\steamapps\common\Maestro" out/mcs_test_001-1.0.0.zip   # PAK to out/unreal-build
 ```
 
-CI (GitHub Actions, `.github/workflows/ci.yml`) uruchamia typecheck, testy i build desktopu oraz testy rdzenia C# na Windows.
+### Desktop app (Windows)
 
-`npm run pipeline -- --skip-unity` pomija Unity. Edytor Unity jest szukany w `C:\Program Files\Unity\Hub\Editor\<wersja z ProjectVersion.txt>` albo w `UNITY_EXE`. Pipeline kopiuje projekt Unity do `%TEMP%\mcs-unity`, bo głębokie ścieżki przekraczają MAX_PATH.
+```powershell
+npm run package
+```
 
-Test na prawdziwej instalacji gry: ustaw `MAESTRO_INSTALL_DIR` i uruchom `npm run test:dotnet`.
+This builds a standalone app in `release\Maestro Custom Songs\`; start it with `Maestro Custom Songs.exe` (Node and npm are not needed to run it). The folder can be copied anywhere as a whole. It is assembled from the Electron runtime already in `node_modules` (Electron's manual distribution layout), so packaging downloads nothing; the exe keeps Electron's default icon. Settings, receipts and backups stay in `%APPDATA%\maestro-custom-songs`, the same as with `npm start`. ffmpeg on PATH is still required for building paks.
 
-## Indeks GitHub
+Adapter tests on real game assets: set `MAESTRO_INSTALL_DIR` before `npm test`. Without it those tests are skipped, which is how CI runs.
 
-Menedżer czyta `index.json` (schemat `schemas/index.schema.json`) z adresu ustawionego w zakładce „Menedżer modów” albo w `MCS_INDEX_URL`. Paczki to zasoby wydań (`<id>-<wersja>.zip` i `-noaudio.zip`) z SHA-256 i rozmiarem w indeksie. Publikacja na GitHubie nie jest częścią tego repozytorium.
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, tests and the desktop build, plus the C# core tests on Windows.
+
+`npm run pipeline -- --skip-unity` skips Unity. The Unity editor is looked up in `C:\Program Files\Unity\Hub\Editor\<version from ProjectVersion.txt>` or in `UNITY_EXE`. The pipeline copies the Unity project to `%TEMP%\mcs-unity` because deep paths exceed MAX_PATH.
+
+Test against a real game install: set `MAESTRO_INSTALL_DIR` and run `npm run test:dotnet`.
+
+## GitHub index
+
+The manager reads `index.json` (schema `schemas/index.schema.json`) from the address set on the "Mod Manager" tab or in `MCS_INDEX_URL`. Packages are release assets (`<id>-<version>.zip` and `-noaudio.zip`) with their SHA-256 and size in the index. Publishing to GitHub is not part of this repository.

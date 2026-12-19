@@ -33,7 +33,7 @@ export interface ProjectFile {
 export function newProject(): ProjectFile {
   return {
     formatVersion: 1,
-    meta: { id: "my-song", title: "Nowy utwór", artist: "Nieznany", mapper: "Ja", version: "1.0.0" },
+    meta: { id: "my-song", title: "New Song", artist: "Unknown", mapper: "Me", version: "1.0.0" },
     audio: null,
     timing: { bpm: 120, offsetMs: 0, snap: 4 },
     difficulties: [{ id: "normal", name: "Normal", level: 5, notes: [] }],
@@ -56,7 +56,7 @@ export function serializeProject(p: ProjectFile): string {
 export function parseProject(text: string): ProjectFile {
   const p = JSON.parse(text) as ProjectFile;
   if (p.formatVersion !== 1 || !p.meta || !p.timing || !Array.isArray(p.difficulties)) {
-    throw new Error("Nieobsługiwany lub uszkodzony plik projektu");
+    throw new Error("Unsupported or damaged project file");
   }
   return p;
 }

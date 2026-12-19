@@ -1,155 +1,167 @@
-# Maestro Custom Songs — specyfikacja
+# Maestro Custom Songs — specification
 
-Status: wersja robocza 1.2 (2026-12-17). 1.0 odtworzono z polecenia zadania; 1.1 uwzględnia przegląd commita 3e41e69
-(własność katalogów, aktualizacja bez audio) i ustalenie, że badany build gry działa na Unreal Engine 4.27. 1.2 doprecyzowuje plan M-UE: PAK jako kandydat pierwszego wyboru, UE4SS opcjonalnie.
-Każda decyzja dopisana tutaj, a niezawarta w poleceniu, jest oznaczona **[decyzja]**.
+Status: working draft 1.3 (2026-12-18). 1.0 was reconstructed from the task brief. 1.1 covers the review of commit 3e41e69
+(folder ownership, updating without audio) and the finding that the examined game build runs on Unreal Engine 4.27. 1.2 refines the M-UE plan: PAK as the first-choice candidate, UE4SS optional. 1.3 describes the implemented adapter and installing into the game (§7, §7.1).
+Every decision added here that is not in the brief is marked **[decision]**.
 
-## 1. Cel
+## 1. Goal
 
-Narzędzia do tworzenia, dystrybucji i odtwarzania własnych utworów (custom songs) dla gry Maestro:
+Tools for creating, distributing and playing custom songs for the game Maestro:
 
-1. **Edytor beatmap** (Electron, TypeScript) — import audio, edycja nut, eksport paczki ZIP.
-2. **Menedżer modów** (ta sama aplikacja, zakładka „Mody”) — indeks na GitHubie, instalacja, aktualizacja, usuwanie.
-3. **Runtime referencyjny** (C#, Unity) — **środowisko testowe**, nie część gry: odczyt `CustomSongs/` i odtwarzanie mapy względem zegara DSP, żeby sprawdzać paczki niezależnie od gry.
-4. **Integracja z grą** — osobny kamień milowy (§7). Badany build Maestro (Steam 27226664) działa na **Unreal Engine 4.27**, więc integracja wymaga adaptera Unreal; do tego czasu obowiązuje `NullGameAdapter`.
+1. **Beatmap editor** (Electron, TypeScript): audio import, note editing, ZIP package export.
+2. **Mod manager** (the same app, "Mods" tab): GitHub index, install, update, remove.
+3. **Reference runtime** (C#, Unity): a **test environment**, not part of the game. It reads `CustomSongs/` and plays a map against the DSP clock, so packages can be checked independently of the game.
+4. **Game integration**: a separate milestone (§7). The examined Maestro build (Steam 27226664) runs on **Unreal Engine 4.27**, so the integration needs an Unreal adapter; until then `NullGameAdapter` applies.
 
-Kontrakty (§2) są niezależne od silnika: projekty `.mcsproj` i paczki oparte na `song.json`, `*.beatmap.json` i `index.json` (`formatVersion: 1`) pozostają ważne bez zmian, także po dodaniu adaptera Unreal.
+The contracts (§2) are engine-independent: `.mcsproj` projects and packages based on `song.json`, `*.beatmap.json` and `index.json` (`formatVersion: 1`) stay valid unchanged, including after the Unreal adapter was added.
 
-## 2. Kontrakty danych
+## 2. Data contracts
 
-Trzy schematy JSON Schema (draft 2020-12) w `schemas/`. Są jedynym źródłem prawdy dla obu implementacji.
+Three JSON Schemas (draft 2020-12) in `schemas/`. They are the single source of truth for both implementations.
 
-| Schemat | Plik w paczce / źródło | Opis |
+| Schema | File in the package / source | Description |
 |---|---|---|
-| `song.schema.json` | `song.json` w katalogu głównym ZIP | manifest utworu |
-| `beatmap.schema.json` | `<difficulty>.beatmap.json` | timing i nuty jednego poziomu |
-| `index.schema.json` | `index.json` w repozytorium GitHub | katalog utworów do pobrania |
+| `song.schema.json` | `song.json` at the ZIP root | song manifest |
+| `beatmap.schema.json` | `<difficulty>.beatmap.json` | timing and notes for one difficulty |
+| `index.schema.json` | `index.json` in the GitHub repository | catalog of downloadable songs |
 
-Reguły semantyczne (poza schematem), wspólne dla TS i C#:
+Semantic rules (outside the schema), shared by TS and C#:
 
-- `S1` nuty posortowane rosnąco po `t`, bez duplikatów `(t, lane)`;
-- `S2` nuta `hold` ma `durationMs > 0`, nuta `tap` nie ma `durationMs`;
-- `S3` `t + (durationMs ?? 0) <= audio.durationMs` — nuta poza końcem utworu blokuje eksport i instalację;
-- `S4` każdy plik wskazany w manifeście (`difficulties[].file`) istnieje w paczce; identyfikatory poziomów są unikalne;
-- `S5` jeśli plik audio jest w paczce, jego SHA-256 równa się `audio.sha256`.
+- `S1` notes sorted ascending by `t`, with no duplicate `(t, lane)`;
+- `S2` a `hold` note has `durationMs > 0`; a `tap` note has no `durationMs`;
+- `S3` `t + (durationMs ?? 0) <= audio.durationMs`; a note past the end of the song blocks export and install;
+- `S4` every file named in the manifest (`difficulties[].file`) exists in the package; difficulty ids are unique;
+- `S5` if the audio file is in the package, its SHA-256 equals `audio.sha256`.
 
-Wspólne dane testowe: `fixtures/contracts/cases.json` (lista przypadków: plik, schemat, oczekiwany wynik, kod błędu). Testy TS i C# przechodzą po tej samej liście i muszą dawać identyczne werdykty.
+Shared test data: `fixtures/contracts/cases.json` (a list of cases: file, schema, expected result, error code). The TS and C# tests walk the same list and must give identical verdicts.
 
-Kody błędów: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATION`, `E_NOTE_PAST_END`, `E_MISSING_FILE`, `E_DUPLICATE_DIFFICULTY`, `E_AUDIO_HASH`, `E_UNSAFE_PATH`.
+Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATION`, `E_NOTE_PAST_END`, `E_MISSING_FILE`, `E_DUPLICATE_DIFFICULTY`, `E_AUDIO_HASH`, `E_UNSAFE_PATH`.
 
-## 3. Paczka utworu (ZIP)
+## 3. Song package (ZIP)
 
-- Płaska struktura: wszystkie pliki w katalogu głównym, brak podkatalogów **[decyzja]**.
-- Zawartość: `song.json`, pliki `*.beatmap.json`, opcjonalnie plik audio (`.ogg`, `.mp3`, `.wav`), opcjonalnie okładka (`.png`, `.jpg`).
-- Dwa warianty eksportu: `<id>-<version>.zip` (z audio) i `<id>-<version>-noaudio.zip` (bez audio — użytkownik uzupełnia audio lokalnie, weryfikowane przez `audio.sha256`).
-- Obie wersje muszą przejść walidację tym samym kodem, który wykonuje menedżer przed instalacją.
+- Flat structure: all files at the root, no subfolders **[decision]**.
+- Contents: `song.json`, `*.beatmap.json` files, optionally an audio file (`.ogg`, `.mp3`, `.wav`), optionally a cover (`.png`, `.jpg`).
+- Two export variants: `<id>-<version>.zip` (with audio) and `<id>-<version>-noaudio.zip` (without audio; the user supplies the audio locally, checked against `audio.sha256`).
+- Both must pass validation by the same code the manager runs before installing.
 
-## 4. Edytor (Etapy 1–2)
+## 4. Editor (Stages 1–2)
 
-- Import OGG, MP3, WAV; dekodowanie i odtwarzanie przez Web Audio API (play, pauza, stop, przewijanie).
-- Projekt `.mcsproj` (JSON): zapis i ponowne otwarcie bez utraty danych; ścieżka audio względna do projektu, gdy to możliwe.
-- Waveform na Canvas z siatką beatów, nutami i znacznikiem pozycji.
-- BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 podziałów na beat), 4 tory (lane 0–3) **[decyzja]**.
-- Edycja nut: klik dodaje tap, Alt+klik dodaje hold o długości jednego snapu, prawy klik usuwa; cofanie/ponawianie (Ctrl+Z / Ctrl+Y).
-- Metronom i hitsound syntetyzowane w Web Audio, planowane z wyprzedzeniem względem `AudioContext.currentTime`.
-- Eksport ZIP z audio i bez audio; eksport blokowany przy dowolnym błędzie walidacji (w szczególności `E_NOTE_PAST_END`).
+- Import OGG, MP3, WAV; decoding and playback through the Web Audio API (play, pause, stop, seek).
+- `.mcsproj` project (JSON): save and reopen without losing data; the audio path is relative to the project when possible.
+- Canvas waveform with a beat grid, notes and a position marker.
+- BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 divisions per beat), 4 lanes (lane 0–3) **[decision]**.
+- Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
+- Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`.
+- ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
+- Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
+- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit. A starting point for manual editing, not a finished map **[decision]**.
 
-## 5. Menedżer modów (Etap 3)
+## 5. Mod manager (Stage 3)
 
-- Indeks: URL `index.json` (domyślnie surowy plik z repozytorium GitHub); cache w katalogu danych aplikacji z `ETag`, TTL 1 h, tryb offline korzysta z cache.
-- Wyszukiwanie po tytule, artyście, autorze mapy i tagach; bez rozróżniania wielkości liter i polskich znaków diakrytycznych.
-- Instalacja z indeksu (pobranie → **SHA-256 paczki przed rozpakowaniem** → walidacja → transakcja) i z lokalnego ZIP.
-- Aktualizacja: porównanie semver z indeksem i instalacja nowszej wersji w transakcji.
-- Uzupełnianie audio: dla paczki bez audio użytkownik wskazuje plik; SHA-256 musi równać się `audio.sha256`.
-- Usuwanie utworu.
-- Menedżer zmienia wyłącznie katalogi, które sam zainstalował (§5.3); aktualizacja nie może zostawić utworu bez działającego audio (§5.4).
-- Adresy `http://` dozwolone tylko dla hostów loopback (serwer testowy); poza tym wyłącznie `https://`.
+- Index: an `index.json` URL (by default a raw file from a GitHub repository); cached in the app data folder with `ETag`, TTL 1 h; offline mode uses the cache.
+- Search by title, artist, mapper and tags; case-insensitive and ignoring Polish diacritics.
+- Install from the index (download → **package SHA-256 before extraction** → validation → transaction) and from a local ZIP.
+- Update: semver comparison with the index and installing the newer version in a transaction.
+- Adding audio: for a package without audio the user chooses a file; its SHA-256 must equal `audio.sha256`.
+- Removing a song.
+- The manager changes only folders it installed itself (§5.3); an update must never leave a song without working audio (§5.4).
+- `http://` addresses are allowed only for loopback hosts (test server); otherwise only `https://`.
 
-### 5.1 Zabezpieczenia ścieżek
+### 5.1 Path safety
 
-Każdy wpis ZIP jest odrzucany (`E_UNSAFE_PATH`), gdy: jest ścieżką bezwzględną lub zawiera literę dysku, zawiera `..`, `/` lub `\` (paczka jest płaska), zawiera `:` lub znak kontrolny, kończy się kropką lub spacją, ma nazwę zarezerwowaną w Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`), jest dowiązaniem symbolicznym, zaczyna się od kropki (plik ukryty — nazwy z kropką są zarezerwowane dla menedżera, np. `.install.json`), ma niedozwolone rozszerzenie, duplikuje inną nazwę bez względu na wielkość liter. Limity: 64 wpisy, 50 MB na plik nieaudio, 512 MB łącznie, współczynnik kompresji ≤ 200. Ścieżka docelowa po `resolve` musi leżeć wewnątrz katalogu stagingu. Identyfikator utworu jest walidowany wzorcem przed użyciem jako nazwy katalogu.
+Each ZIP entry is rejected (`E_UNSAFE_PATH`) when it: is an absolute path or contains a drive letter; contains `..`, `/` or `\` (the package is flat); contains `:` or a control character; ends with a dot or a space; has a name reserved on Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`); is a symbolic link; starts with a dot (a hidden file; dot names are reserved for the manager, e.g. `.install.json`); has a disallowed extension; or duplicates another name case-insensitively. Limits: 64 entries, 50 MB per non-audio file, 512 MB in total, compression ratio ≤ 200. The target path after `resolve` must lie inside the staging folder. The song id is checked against a pattern before being used as a folder name.
 
-### 5.2 Transakcje i odzyskiwanie
+### 5.2 Transactions and recovery
 
-Układ: `CustomSongs/<id>/`, `CustomSongs/.staging/<tx>/`, `CustomSongs/.backup/<tx>/`, `CustomSongs/.tx/<tx>.json`.
+Layout: `CustomSongs/<id>/`, `CustomSongs/.staging/<tx>/`, `CustomSongs/.backup/<tx>/`, `CustomSongs/.tx/<tx>.json`.
 
-1. `prepared`: rozpakowanie i walidacja w `.staging/<tx>`; zapis paragonu `.install.json` z `txId`.
-2. `swapping` (dziennik zapisany przed jakąkolwiek zmianą nazwy): `<id>` → `.backup/<tx>`, następnie `.staging/<tx>` → `<id>`.
-3. `committed`: usunięcie `.backup/<tx>` i dziennika.
+1. `prepared`: extract and validate in `.staging/<tx>`; write the `.install.json` receipt with `txId`.
+2. `swapping` (journal written before any rename): `<id>` → `.backup/<tx>`, then `.staging/<tx>` → `<id>`.
+3. `committed`: delete `.backup/<tx>` and the journal.
 
-Odzyskiwanie przy starcie menedżera i na początku każdej operacji zapisu — zawsze pod blokadą z §5.3 (nigdy podczas odświeżania listy):
-- `prepared` → usuń staging i dziennik;
-- `swapping`, gdy `<id>` istnieje, jest poprawny i jego paragon ma ten `txId` → zatwierdź (usuń backup);
-- `swapping` w pozostałych przypadkach → usuń niepełny `<id>` i przywróć `.backup/<tx>` → `<id>`.
+Recovery runs when the manager starts and at the start of every write operation, always under the lock from §5.3 (never while refreshing the list):
+- `prepared` → delete staging and the journal;
+- `swapping`, when `<id>` exists, is valid and its receipt has this `txId` → commit (delete the backup);
+- `swapping` in all other cases → delete the incomplete `<id>` and restore `.backup/<tx>` → `<id>`.
 
-Runtime pomija katalogi zaczynające się od kropki.
+The runtime skips folders whose names start with a dot.
 
-### 5.3 Własność katalogów i blokada
+### 5.3 Folder ownership and the lock
 
-Katalog `CustomSongs/<id>/` jest **zarządzany** przez aplikację tylko wtedy, gdy zawiera poprawny `.install.json` (wszystkie pola paragonu) oraz identyfikator z paragonu, identyfikator z `song.json` i nazwa katalogu są równe, a wersja z paragonu równa się wersji z `song.json` **[decyzja: zmiana wersji poza aplikacją też oznacza ręczną ingerencję]**. Pozostałe katalogi to:
+A `CustomSongs/<id>/` folder is **managed** by the app only when it contains a valid `.install.json` (all receipt fields), the id in the receipt, the id in `song.json` and the folder name are equal, and the receipt version equals the `song.json` version **[decision: a version changed outside the app also counts as manual tampering]**. All other folders are:
 
-- **ręczne** — brak `.install.json` (utwór skopiowany przez użytkownika);
-- **niepewne** — paragon uszkodzony, niekompletny albo niezgodny z manifestem lub katalogiem; `song.json` nie jest obiektem JSON (np. `null`); katalog jest dowiązaniem albo nie jest katalogiem. Uszkodzony utwór nigdy nie blokuje wczytania listy.
+- **manual**: no `.install.json` (a song copied in by the user);
+- **uncertain**: the receipt is damaged, incomplete or does not match the manifest or folder; `song.json` is not a JSON object (e.g. `null`); the folder is a link or not a folder. A damaged song never blocks loading the list.
 
-Instalacja z ZIP i z indeksu, aktualizacja, uzupełnianie audio i usuwanie odmawiają kodem `E_INSTALL_CONFLICT` dla katalogu ręcznego lub niepewnego i nie zmieniają w nim żadnego bajtu. Instalacja z indeksu sprawdza własność także przed pobraniem. UI pokazuje taki utwór ze statusem „Dodany ręcznie” i bez akcji zarządzania; nie jest proponowany do aktualizacji.
+Install from ZIP and from the index, update, adding audio and removal refuse with `E_INSTALL_CONFLICT` for a manual or uncertain folder and change no byte in it. Installing from the index also checks ownership before downloading. The UI shows such a song with the status "Added manually" and no management actions; it is not offered for update.
 
-Sprawdzenie własności, odzyskiwanie, staging i zatwierdzenie wykonują się pod **jedną blokadą** katalogu `CustomSongs`: kolejka w procesie oraz plik `CustomSongs/.lock` (`pid`, token, czas) między procesami. Protokół pliku:
+The ownership check, recovery, staging and commit run under **one lock** on the `CustomSongs` folder: an in-process queue plus the file `CustomSongs/.lock` (`pid`, token, time) across processes. File protocol:
 
-- `.lock` powstaje atomowo z kompletną treścią (zapis do prywatnego pliku tymczasowego, potem hard link; `EEXIST` = zajęte). Na systemach plików bez hard linków — wyłączne utworzenie pliku.
-- Blokada jest przeterminowana, gdy jej proces nie żyje albo jest starsza niż 10 min. Blokada nieczytelna (w trakcie tworzenia lub uszkodzona) **nigdy** nie jest uznawana za porzuconą na podstawie treści — dopiero gdy plik jest starszy niż 10 min.
-- Każde usunięcie `.lock` (przejęcie przeterminowanej i zwolnienie własnej) odbywa się pod krótką blokadą przejęcia `.lock.takeover`, po ponownym odczycie i porównaniu tokenu. Dwa procesy nie mogą więc obu uznać tej samej blokady za martwą i skasować sobie nawzajem nowych. Blokada przejęcia starsza niż 30 s należy do procesu, który padł, i jest usuwana.
-- Po 30 s oczekiwania operacja kończy się `E_LOCKED`. Odświeżanie listy jest wyłącznie odczytem: nie uruchamia odzyskiwania i niczego nie zapisuje, więc nie usunie stagingu trwającej instalacji.
+- `.lock` is created atomically with its full content (written to a private temporary file, then hard-linked; `EEXIST` = taken). On file systems without hard links, exclusive file creation is used.
+- A lock is stale when its process is dead or it is older than 10 min. An unreadable lock (being created or damaged) is **never** treated as abandoned based on its content, only once the file is older than 10 min.
+- Every deletion of `.lock` (taking over a stale lock or releasing our own) happens under a short takeover lock `.lock.takeover`, after re-reading and comparing the token. So two processes cannot both decide the same lock is dead and delete each other's new locks. A takeover lock older than 30 s belongs to a crashed process and is removed.
+- After 30 s of waiting the operation ends with `E_LOCKED`. Refreshing the list is read-only: it does not run recovery and writes nothing, so it cannot delete the staging of an install in progress.
 
-### 5.4 Audio przy instalacji i aktualizacji
+### 5.4 Audio on install and update
 
-Gdy instalowana paczka nie zawiera audio:
+When the package being installed has no audio:
 
-1. **Świeża instalacja** (brak katalogu) — instalacja przebiega, utwór ma stan „Wymaga audio” i akcję „Uzupełnij audio”.
-2. **Podmiana zarządzanego katalogu** — ścieżka bieżącego audio jest brana z **poprzedniego** `song.json`. Jeśli SHA-256 tego pliku równa się `audio.sha256` nowej wersji, plik jest kopiowany do stagingu pod nazwą z **nowego** manifestu.
-3. Jeśli sumy się różnią albo pliku brakuje, a poprzednia wersja była grywalna (poprawna i z audio), operacja kończy się `E_AUDIO_REQUIRED` (szczegóły: oczekiwany SHA-256 i nazwa pliku) **przed** utworzeniem stagingu; poprzednia wersja zostaje bez zmian. UI pokazuje akcję „Wskaż audio do aktualizacji”; wskazany plik jest weryfikowany SHA-256 przed blokadą (`E_AUDIO_HASH` przy niezgodności), a anulowanie dialogu niczego nie zmienia.
-4. Jeśli poprzednia wersja nie miała audio, aktualizacja do innej wersji bez audio jest dozwolona (nic grywalnego nie ginie).
+1. **Fresh install** (no folder): the install goes ahead and the song has the status "Needs audio" with the action "Add Audio".
+2. **Replacing a managed folder**: the current audio path is taken from the **previous** `song.json`. If that file's SHA-256 equals the new version's `audio.sha256`, the file is copied into staging under the name from the **new** manifest.
+3. If the hashes differ or the file is missing, and the previous version was playable (valid and with audio), the operation ends with `E_AUDIO_REQUIRED` (details: expected SHA-256 and file name) **before** staging is created; the previous version stays unchanged. The UI shows the action "Choose Audio for Update"; the chosen file is checked against the SHA-256 before the lock (`E_AUDIO_HASH` on mismatch), and cancelling the dialog changes nothing.
+4. If the previous version had no audio, updating to another version without audio is allowed (nothing playable is lost).
 
-Przed zatwierdzeniem cała zawartość stagingu jest walidowana regułami S1–S5; jeśli zastępuje grywalny utwór, audio jest wymagane. Podmiana jest zatwierdzana dopiero dla kompletnej paczki.
+Before committing, the whole staging content is validated with rules S1–S5; if it replaces a playable song, audio is required. A swap is committed only for a complete package.
 
-## 6. Runtime referencyjny Unity — środowisko testowe (Etap 4)
+## 6. Unity reference runtime — test environment (Stage 4)
 
-Unity służy do sprawdzania paczek i timingu poza grą; nie jest środowiskiem docelowym Maestro.
+Unity is used to check packages and timing outside the game; it is not Maestro's target environment.
 
-- Biblioteka `Maestro.CustomSongs` (C#, netstandard2.1, bez zależności zewnętrznych) jest współdzielona przez testy `dotnet test` i pakiet Unity.
-- Skan `CustomSongs/`: walidacja tymi samymi regułami co TS; utwory niepoprawne lub bez audio są raportowane, a nie ładowane.
-- Audio ładowane przez `UnityWebRequestMultimedia.GetAudioClip` z poprawnie zakodowanym URI `file://` (spacje, polskie znaki).
-- Odtwarzanie: `AudioSource.PlayScheduled(dspStart)`; pozycja = `AudioSettings.dspTime - dspStart`; nuty zgłaszane przez `NoteScheduler` na podstawie tej pozycji.
+- The `Maestro.CustomSongs` library (C#, netstandard2.1, no external dependencies) is shared by the `dotnet test` tests and the Unity package.
+- Scanning `CustomSongs/`: validation with the same rules as TS; invalid songs and songs without audio are reported, not loaded.
+- Audio is loaded through `UnityWebRequestMultimedia.GetAudioClip` with a correctly encoded `file://` URI (spaces, Polish characters).
+- Playback: `AudioSource.PlayScheduled(dspStart)`; position = `AudioSettings.dspTime - dspStart`; notes are reported by `NoteScheduler` based on that position.
 
-## 7. Integracja z grą (Etap 5) — osobny kamień milowy
+## 7. Game integration (Stage 5) — a separate milestone
 
-Stan rozpoznania (szczegóły i dowody: `unity-plugin/docs/game-builds.md`): build Steam **27226664** (app 2701700) to **Unreal Engine 4.27**, monolityczny `Maestro-Win64-Shipping.exe`, PCVR przez OpenXR/OpenVR. Nie ma w nim Mono/IL2CPP ani loadera Unity, więc Harmony nie ma się w co wpiąć.
+Analysis status (details and evidence: `unity-plugin/docs/game-builds.md`): Steam build **27226664** (app 2701700) is **Unreal Engine 4.27**, a monolithic `Maestro-Win64-Shipping.exe`, PCVR through OpenXR/OpenVR. It has no Mono/IL2CPP and no Unity loader, so Harmony has nothing to hook into.
 
-- Interfejs `IGameAdapter`; domyślny i jedyny aktywny adapter to `NullGameAdapter` — niczego w grze nie modyfikuje.
-- Rejestr zweryfikowanych buildów (`GameBuildRegistry`) jest pusty; patch może być aktywny wyłącznie dla wpisu z SHA-256 pliku wykonywalnego, silnikiem, loaderem z wersją i potwierdzonymi sygnaturami. Dla Unreal `GameAdapterFactory` zawsze zwraca `NullGameAdapter`.
-- **Kamień milowy M-UE: adapter Unreal** (otwarty, integracja niezweryfikowana w grze). Szczegółowa instrukcja dla Claude Code, źródła, kolejność prac i kryteria akceptacji: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md) **[decyzja]**.
-  1. rozpocząć od read-only analizy PAK i zasobów aktualnego buildu; wcześniejszy mod społecznościowy raportuje działanie PAK z dodatkowymi utworami, lecz nie potwierdza zgodności z 27226664. Preferować osobny lokalny adapter PAK, UE4SS rozważyć do diagnostyki lub późniejszej rejestracji runtime;
-  2. ustalić kontrakt gry — jak gra reprezentuje utwór, poziom i nuty (gesty dyrygenckie) — i potwierdzić strukturę zasobów lub rzeczywiste punkty wpięcia, jeśli potrzebne;
-  3. dopiero potem zdefiniować **odwzorowanie** `lane`/`type`/`durationMs` z `beatmap.json` na gesty gry **[decyzja odłożona: bez kontraktu gry nie zgadujemy]**; odwzorowanie jest warstwą adaptera i nie zmienia formatów z §2;
-  4. test akceptacyjny w goglach Windows PCVR: syntetyczna paczka zainstalowana przez menedżer **pojawia się w menu Maestro i da się ją uruchomić**. Dopiero ten wynik zamyka M-UE.
-- Wymagane do testu: właściwy build gry, Windows PCVR (gogle + SteamVR/OpenXR) i zgoda na modyfikację lokalnej instalacji. Nie omijać zabezpieczeń. Formatów §2, oryginalnych PAK/EXE i referencyjnego runtime Unity nie zmieniać w ramach adaptera. Weryfikacja statyczna i generowanie PAK nie zamykają M-UE.
+- An `IGameAdapter` interface; the default and only active adapter is `NullGameAdapter`, which modifies nothing in the game.
+- The registry of verified builds (`GameBuildRegistry`) is empty; a patch can be active only for an entry with the executable's SHA-256, the engine, a loader with its version and confirmed signatures. For Unreal, `GameAdapterFactory` always returns `NullGameAdapter`.
+- **Milestone M-UE: the Unreal adapter** (open; the integration is not verified in game; stages A–C and E implemented on 2026-12-18, stage D, the VR test, pending; see RAPORT.md). Detailed instructions for Claude Code, sources, work order and acceptance criteria: [docs/UNREAL_INTEGRATION.md](docs/UNREAL_INTEGRATION.md) **[decision]**.
+  1. start with a read-only analysis of the PAKs and assets of the current build; an earlier community mod reports PAKs with extra songs working, but does not confirm compatibility with 27226664. Prefer a separate local PAK adapter; consider UE4SS for diagnostics or later runtime registration;
+  2. establish the game contract (how the game represents a song, a difficulty and notes, i.e. conducting gestures) and confirm the asset structure, or real hook points if needed;
+  3. only then define the **mapping** of `lane`/`type`/`durationMs` from `beatmap.json` to game gestures **[decision deferred: without the game contract we do not guess]**; the mapping is an adapter layer and does not change the formats in §2;
+  4. acceptance test in a Windows PCVR headset: a synthetic package installed by the manager **appears in the Maestro menu and can be started**. Only this result closes M-UE.
+- **Implementation status (2026-12-18):** the `unreal-adapter/` module builds one `MaestroCustomSongs_P.pak` from the installed songs (assets under `/Game/Mods/MaestroCustomSongs/<MCS_id>/` plus an overlay of the base `DA_Tracks` that keeps all original entries), validates it offline and installs it opt-in to `Content/Paks/~mods` (§7.1). Mapping: lane 0=Down, 1=Left, 2=Right, 3=Up to `EScoreToken` (values read from the game's reflection data); `hold` unsupported and reported; a 4-beat count-in; OGG Vorbis audio at 48 kHz stereo with count-in silence. Build 27226664 has the status `COMPATIBLE_STATIC`, not `IN_GAME_VERIFIED`.
+- Required for the test: the right game build, Windows PCVR (headset plus SteamVR/OpenXR) and consent to modify the local install. Do not bypass protections. Do not change the §2 formats, the original PAKs/EXE or the Unity reference runtime as part of the adapter. Static verification and PAK generation do not close M-UE.
+
+### 7.1 Installing into the game
+
+- Only the file `~mods/MaestroCustomSongs_P.pak` whose SHA-256 matches the receipt in the app data is written or removed. A foreign file with this name (`FOREIGN`) or one changed outside the app (`MODIFIED`) is never overwritten or removed. `pakchunk*.pak` and other mods are never changed.
+- Installing is blocked when the game is running (`E_GAME_RUNNING`), the EXE build has no profile (`E_INCOMPATIBLE_BUILD`), the pak fails validation (`E_PAK_INVALID`), or another mod overrides `DA_Tracks` or uses the mod folder (`E_MOD_CONFLICT`).
+- Swap: copy to `~mods/*.mcs-new` → verify SHA-256 → journal → atomic `rename`; recovery on every operation; backups of installed versions (5 by default) for restore and repair; a `SaveGames` backup before the first install.
+- EXE changed by a game update: the mod has the state `INSTALLED_STALE`, installing is blocked, removing is always possible.
+- The build excludes songs that are invalid, without audio, disabled or unsupported (hold, >3 notes at once) and gives the reason; the rest go into the pak. A song change marks the pak for rebuild; rebuilding can be automatic, installing never is.
 
 ## 8. Definition of Done
 
-| # | Kryterium | Etap |
+| # | Criterion | Stage |
 |---|---|---|
-| D1 | Trzy schematy JSON istnieją; walidatory TS i C# dają te same werdykty na `fixtures/contracts/cases.json` | 1 |
-| D2 | Aplikacja Electron uruchamia się, importuje OGG/MP3/WAV i odtwarza przez Web Audio | 1 |
-| D3 | Projekt zapisany i ponownie otwarty jest identyczny | 2 |
-| D4 | Waveform, BPM, offset, snap, edycja nut, cofanie, metronom, hitsound działają | 2 |
-| D5 | Eksport z audio i bez audio przechodzi walidację; nuta poza końcem blokuje eksport | 2 |
-| D6 | Wyszukiwanie, cache indeksu, instalacja z indeksu i z ZIP, aktualizacja, uzupełnianie audio, usuwanie | 3 |
-| D7 | SHA-256 sprawdzany przed rozpakowaniem; złośliwe ścieżki odrzucane | 3 |
-| D8 | Przerwana aktualizacja pozwala odzyskać działającą wersję | 3 |
-| D9 | Runtime odczytuje ZIP wyeksportowany przez edytor i zainstalowany przez menedżer, także ze ścieżki ze spacjami i polskimi znakami | 4 |
-| D10 | Scena testowa odtwarza mapę względem zegara DSP | 4 |
-| D11 | `game-builds.md` opisuje build gry; patche aktywne wyłącznie dla zweryfikowanego buildu, w przeciwnym razie `NullGameAdapter` | 5 |
-| D12 | `npm run typecheck`, `npm test`, `npm run build`, `dotnet test` przechodzą lokalnie i w CI | wszystkie |
-| D13 | Katalog ręczny lub z niepewnym paragonem: każda operacja zapisu zwraca `E_INSTALL_CONFLICT`, pliki bez zmian; UI „Dodany ręcznie” | 3 |
-| D14 | Aktualizacja do wersji bez audio nigdy nie zostawia utworu bez grywalnego audio (§5.4), także po anulowaniu lub przerwaniu | 3 |
-| D15 | Własność i zatwierdzenie pod wspólną blokadą; odświeżanie listy tylko czyta | 3 |
-| D16 | Własny utwór pojawia się w menu Maestro i da się go uruchomić (adapter Unreal, test PCVR) | M-UE |
+| D1 | The three JSON schemas exist; the TS and C# validators give the same verdicts on `fixtures/contracts/cases.json` | 1 |
+| D2 | The Electron app starts, imports OGG/MP3/WAV and plays through Web Audio | 1 |
+| D3 | A saved and reopened project is identical | 2 |
+| D4 | Waveform, BPM, offset, snap, note editing, undo, metronome and hitsound work | 2 |
+| D5 | Export with and without audio passes validation; a note past the end blocks export | 2 |
+| D6 | Search, index cache, install from the index and from ZIP, update, adding audio, removal | 3 |
+| D7 | SHA-256 checked before extraction; malicious paths rejected | 3 |
+| D8 | An interrupted update lets the working version be recovered | 3 |
+| D9 | The runtime reads a ZIP exported by the editor and installed by the manager, including from a path with spaces and Polish characters | 4 |
+| D10 | The test scene plays a map against the DSP clock | 4 |
+| D11 | `game-builds.md` describes the game build; patches active only for a verified build, otherwise `NullGameAdapter` | 5 |
+| D12 | `npm run typecheck`, `npm test`, `npm run build`, `dotnet test` pass locally and in CI | all |
+| D13 | Manual folder or one with an uncertain receipt: every write operation returns `E_INSTALL_CONFLICT`, files unchanged; UI "Added manually" | 3 |
+| D14 | Updating to a version without audio never leaves a song without playable audio (§5.4), including after cancelling or interruption | 3 |
+| D15 | Ownership and commit under a shared lock; refreshing the list only reads | 3 |
+| D16 | A custom song appears in the Maestro menu and can be started (Unreal adapter, PCVR test) | M-UE |
+| D17 | Pak built and validated offline for build 27226664; install, update, restore, repair and removal are safe (§7.1) | M-UE |
