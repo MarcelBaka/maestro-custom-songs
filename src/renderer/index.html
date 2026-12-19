@@ -41,17 +41,20 @@
         <span id="position" class="mono">0:00.00</span>
         <span class="sep"></span>
         <label title="Beats per minute of the song">Tempo <input id="bpm" type="number" min="20" max="400" step="0.01" /> BPM</label>
+        <button id="btn-tap" class="secondary" title="Tap along with the beat to set the tempo (T); while the song plays it also sets the grid offset">Tap</button>
         <label title="Notes snap to this grid">Grid <select id="snap"></select> beat</label>
         <label><input type="checkbox" id="chk-metronome" /> Metronome</label>
         <details class="more automap" id="automap">
           <summary title="Place notes automatically where new sounds start">Auto-map…</summary>
           <div class="automap-panel">
             <label>Density <select id="automap-density"><option value="easy">Easy — about 1 note/s</option><option value="normal" selected>Normal — about 2 notes/s</option><option value="hard">Hard — about 3.5 notes/s</option></select></label>
+            <label>Fill <select id="automap-target"><option value="current" selected>The current difficulty</option><option value="all">Easy, Normal and Hard at once</option></select></label>
             <label><input type="checkbox" id="automap-tempo" checked /> Detect the tempo first</label>
             <button id="btn-automap" class="primary">Generate notes</button>
-            <span class="muted">Replaces the notes of the current difficulty · Ctrl+Z undoes it</span>
+            <span class="muted">Replaces the notes it fills · Ctrl+Z undoes it</span>
           </div>
         </details>
+        <button id="btn-preview" class="secondary" title="Play the map like in the game and conduct with the arrow keys (P)">🎮 Game preview</button>
         <span class="sep"></span>
         <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
         <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>
@@ -63,13 +66,23 @@
       </div>
 
       <canvas id="timeline"></canvas>
+      <div id="selection-bar" class="selection-bar" hidden>
+        <span id="selection-count"></span>
+        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right">⇅ Mirror</button>
+        <button id="sel-copy" class="secondary" title="Ctrl+C">Copy</button>
+        <button id="sel-delete" class="secondary" title="Delete">Delete</button>
+        <button id="sel-clear" class="secondary" title="Esc">Clear selection</button>
+        <span class="muted">Drag a selected note to move them all</span>
+      </div>
       <div class="legend">
         <span id="note-count" class="count"></span>
+        <span id="maestro-warnings" class="maestro-warnings"></span>
         <span><kbd>Click</kbd> add or remove a note</span>
         <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> add a note at the playhead (tap along while it plays)</span>
         <span><kbd>Space</kbd> play / pause</span>
         <span><kbd>Click</kbd> the waveform to jump there</span>
         <span><kbd>Wheel</kbd> scroll · <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zoom</span>
+        <span><kbd>Shift</kbd>+drag select · <kbd>Ctrl</kbd>+<kbd>A</kbd> all · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy/paste at the playhead · <kbd>Del</kbd> delete</span>
         <span class="muted"><kbd>Alt</kbd>+click: long (hold) note — not playable in Maestro</span>
       </div>
 
@@ -81,6 +94,12 @@
           <label>Artist <input id="meta-artist" /></label>
           <label>Mapper <input id="meta-mapper" /></label>
           <label>Version <input id="meta-version" /></label>
+          <div class="cover-row">
+            <img id="cover-img" alt="Cover" hidden />
+            <span id="cover-none" class="muted">No cover — the game gets a generated one</span>
+            <button id="btn-cover" class="secondary">Cover…</button>
+            <button id="btn-cover-remove" class="secondary" hidden>Remove</button>
+          </div>
         </fieldset>
         <fieldset>
           <legend>Difficulty</legend>
@@ -93,6 +112,7 @@
           <legend>Validation and Export</legend>
           <p id="export-state"></p>
           <ul id="issues"></ul>
+          <ul id="maestro-list"></ul>
           <button id="btn-export">Export ZIP with Audio…</button>
           <button id="btn-export-noaudio">Export ZIP without Audio…</button>
         </fieldset>

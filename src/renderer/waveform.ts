@@ -1,3 +1,4 @@
+import type { PlayIssueKind } from "../core/maestro-check";
 import type { Note, Timing } from "../core/types";
 
 export const PEAK_MS = 5;
@@ -85,6 +86,19 @@ export interface DrawState {
   notes: Note[];
   positionMs: number;
   hover?: { ms: number; lane: number; remove: boolean };
+  /** Selected notes (noteKey). */
+  selected?: Set<string>;
+  /** Notes Maestro cannot play (or that are very dense), by noteKey. */
+  flagged?: Map<string, PlayIssueKind>;
+  /** Selection box being drawn, in canvas pixels. */
+  box?: { x0: number; y0: number; x1: number; y1: number };
+  /** Selected notes are drawn shifted by this while dragging. */
+  dragDeltaMs?: number;
+}
+
+/** Row top (px) of a lane, for hit tests outside this module. */
+export function laneRowY(lane: number): number {
+  return rowY(lane);
 }
 
 export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
@@ -184,8 +198,11 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     // notes: rounded markers with the gesture arrow
     const size = 34;
     for (const n of s.notes) {
-      const x = msToX(view, n.t);
-      const x2 = msToX(view, n.t + (n.durationMs ?? 0));
+      const key = `${n.t}:${n.lane}`;
+      const isSel = !!s.selected?.has(key);
+      const shift = isSel && s.dragDeltaMs ? s.dragDeltaMs : 0;
+      const x = msToX(view, n.t + shift);
+      const x2 = msToX(view, n.t + shift + (n.durationMs ?? 0));
       if (x2 < G - size || x > w + size) continue;
       const y = rowY(n.lane) + (LAYOUT.laneH - size) / 2;
       const past = n.t + (n.durationMs ?? 0) > s.durationMs;
@@ -203,6 +220,43 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       g.textAlign = "center";
       g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + 7);
       g.textAlign = "left";
+      const flag = s.flagged?.get(key);
+      if (flag) {
+        // red ring: the game cannot play it; amber dot: very dense, only a warning
+        const col = flag === "dense" ? "#ffb020" : "#ff3b3b";
+        g.strokeStyle = col;
+        g.lineWidth = 3;
+        roundRect(g, x - size / 2 - 4, y - 4, size + 8, size + 8, 10);
+        g.stroke();
+        g.lineWidth = 1;
+        g.fillStyle = col;
+        g.beginPath();
+        g.arc(x + size / 2, y, 8, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "#15171c";
+        g.font = "bold 12px system-ui";
+        g.textAlign = "center";
+        g.fillText("!", x + size / 2, y + 4);
+        g.textAlign = "left";
+      }
+      if (isSel) {
+        g.strokeStyle = "#ffffff";
+        g.lineWidth = 2;
+        g.setLineDash([4, 3]);
+        roundRect(g, x - size / 2 - 6, y - 6, size + 12, size + 12, 12);
+        g.stroke();
+        g.setLineDash([]);
+        g.lineWidth = 1;
+      }
+    }
+    if (s.box) {
+      const bx = Math.min(s.box.x0, s.box.x1), by = Math.min(s.box.y0, s.box.y1);
+      g.fillStyle = "rgba(127,140,255,0.12)";
+      g.fillRect(bx, by, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
+      g.strokeStyle = "#7f8cff";
+      g.setLineDash([5, 4]);
+      g.strokeRect(bx + 0.5, by + 0.5, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
+      g.setLineDash([]);
     }
 
     // hover preview: ghost note to add, or a cross over the note a click would remove

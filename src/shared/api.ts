@@ -56,6 +56,8 @@ export interface OpenedProject {
   /** File or folder it came from, for messages. */
   source: string;
   warnings: string[];
+  /** Thumbnail of the project's cover image, when it has one. */
+  coverDataUrl?: string | null;
 }
 
 export interface McsApi {
@@ -64,6 +66,8 @@ export interface McsApi {
   openProject(): Promise<Result<OpenedProject | null>>;
   /** Opens an installed song (CustomSongs/<id>) as a new, unsaved project. */
   openSongInEditor(id: string): Promise<Result<OpenedProject>>;
+  /** Picks a PNG/JPEG cover; returns its absolute path and a thumbnail data URL. */
+  openCover(): Promise<Result<{ path: string; dataUrl: string } | null>>;
   saveProject(project: ProjectFile, path: string | null, audioAbsPath: string | null, saveAs: boolean): Promise<Result<{ path: string; project: ProjectFile } | null>>;
   validateProject(project: ProjectFile): Promise<ValidationIssue[]>;
   exportZip(project: ProjectFile, audioAbsPath: string, includeAudio: boolean): Promise<Result<{ path: string; fileName: string; sha256: string } | null>>;

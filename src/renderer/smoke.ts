@@ -114,6 +114,13 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
       await editor.openSong(song.id);
       await sleep(400);
       report.checks.openSongInEditor = editor.project.meta.id === song.id && editor.project.difficulties.length > 0 && (!song.hasAudio || !!editor.peaks) && editor.projectPath === null;
+      // a package with a cover opens with its thumbnail (cover copied to the app data folder, allowed for export)
+      if (editor.project.cover) {
+        await sleep(100);
+        const img = document.querySelector<HTMLImageElement>("#cover-img")!;
+        report.checks.coverOpened = !img.hidden && img.src.startsWith("data:image/") && !document.querySelector<HTMLButtonElement>("#btn-cover-remove")!.hidden;
+        report.ok = report.ok && report.checks.coverOpened;
+      }
       (report as unknown as { opened: unknown }).opened = { id: song.id, notes: editor.notes.length, audio: !!editor.peaks };
       await window.mcs.smokeShot("editor-opened");
       report.ok = report.ok && report.checks.openSongInEditor;
@@ -131,6 +138,64 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         report.checks.autoMap = generated > 0 && editor.notes.length === 0 && editor.project.timing.bpm === 100;
         (report as unknown as { automap: unknown }).automap = { generated, bpm };
         report.ok = report.ok && report.checks.autoMap;
+
+        // editor tools on the opened song (37 alternating Down/Up taps); reopen it, the checks above emptied it
+        editor.dirty = false;
+        await editor.openSong(song.id);
+        await sleep(300);
+        const d = editor.project.difficulties[editor.diffIndex]!;
+        const original = d.notes;
+        // Maestro warnings: a hold and four notes at once are flagged while mapping
+        d.notes = [...original, { t: 30000, lane: 1, type: "hold", durationMs: 500 }, ...[0, 1, 2, 3].map((lane) => ({ t: 32000, lane, type: "tap" as const }))];
+        editor.syncForm();
+        const warn = document.querySelector("#maestro-warnings")!.textContent ?? "";
+        report.checks.maestroWarnings = /5 notes Maestro can't play/.test(warn) && document.querySelectorAll("#maestro-list li").length >= 2;
+        editor.view.startMs = 29000;
+        editor.render();
+        await window.mcs.smokeShot("maestro-warnings");
+        d.notes = original;
+        editor.syncForm();
+        // selection: select all → mirror (Down ↔ Up) → undo; copy two notes → paste at 20 s → undo
+        editor.view.startMs = -200;
+        const firstLane = editor.notes[0]!.lane;
+        editor.selectAll();
+        editor.mirrorSelection();
+        const mirrored = editor.notes[0]!.lane === 3 - firstLane && editor.selection.size === original.length;
+        await window.mcs.smokeShot("selection");
+        editor.undo();
+        editor.selection.clear();
+        for (const n of original.slice(0, 2)) editor.selection.add(`${n.t}:${n.lane}`);
+        editor.copySelection();
+        editor.engine.seek(20500); // between the song's notes, so pasted notes do not replace identical ones
+        editor.paste();
+        const pasted = editor.notes.length - original.length;
+        editor.undo();
+        editor.selection.clear();
+        report.checks.selectionTools = mirrored && editor.notes[0]!.lane === firstLane && pasted >= 1 && editor.notes.length === original.length;
+        (report as unknown as { tools: unknown }).tools = { mirrored, pasted };
+        // auto-map for Easy, Normal and Hard at once
+        for (const x of editor.project.difficulties) x.notes = [];
+        (document.querySelector("#automap-target") as HTMLSelectElement).value = "all";
+        await editor.runAutoMap();
+        const byId = Object.fromEntries(editor.project.difficulties.map((x) => [x.id, x.notes.length]));
+        report.checks.autoMapAll = (byId.easy ?? 0) > 0 && (byId.normal ?? 0) > 0 && (byId.hard ?? 0) > 0 && (byId.easy ?? 0) <= (byId.hard ?? 0);
+        (report as unknown as { autoMapAll: unknown }).autoMapAll = byId;
+        editor.undo();
+        // game preview: notes fall towards the hit line; a key press is judged (on the song's own notes)
+        editor.dirty = false;
+        await editor.openSong(song.id);
+        await sleep(300);
+        editor.engine.seek(3000);
+        editor.togglePreview();
+        await sleep(900);
+        const next = editor.play?.notes.find((n) => n.t > editor.engine.positionMs());
+        if (next) editor.previewHit(next.lane);
+        await window.mcs.smokeShot("game-preview");
+        const p = editor.play;
+        (report as unknown as { preview: unknown }).preview = { mode: editor.previewMode, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
+        report.checks.gamePreview = editor.previewMode && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1;
+        editor.togglePreview();
+        report.ok = report.ok && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
       }
     }
   } catch (e) {

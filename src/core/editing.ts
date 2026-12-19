@@ -27,3 +27,60 @@ export function removeNoteNear(notes: Note[], ms: number, lane: number, toleranc
 export function notesPastEnd(notes: Note[], durationMs: number): Note[] {
   return notes.filter((n) => n.t + (n.durationMs ?? 0) > durationMs);
 }
+
+// ------------------------------------------------------------------ selection operations
+
+/** Identity of a note in one difficulty: no two notes share time and lane. */
+export const noteKey = (n: Pick<Note, "t" | "lane">): string => `${n.t}:${n.lane}`;
+
+/** Notes inside a time range and set of lanes (a box drawn on the timeline). */
+export function notesInBox(notes: Note[], fromMs: number, toMs: number, lanes: Set<number>): Set<string> {
+  const [a, b] = fromMs <= toMs ? [fromMs, toMs] : [toMs, fromMs];
+  return new Set(notes.filter((n) => lanes.has(n.lane) && n.t + (n.durationMs ?? 0) >= a && n.t <= b).map(noteKey));
+}
+
+/** Lane of the mirrored gesture: Up ↔ Down, Left ↔ Right (lanes 0=Down, 1=Left, 2=Right, 3=Up). */
+export const MIRROR_LANE = [3, 2, 1, 0] as const;
+
+/** Applies `change` to the selected notes; a changed note that lands on another note replaces it. */
+function transform(notes: Note[], keys: Set<string>, change: (n: Note) => Note): { notes: Note[]; keys: Set<string> } {
+  const moved = notes.filter((n) => keys.has(noteKey(n))).map(change);
+  let out = notes.filter((n) => !keys.has(noteKey(n)));
+  for (const n of moved) out = addNote(out, n);
+  return { notes: out, keys: new Set(moved.map(noteKey)) };
+}
+
+export function mirrorNotes(notes: Note[], keys: Set<string>) {
+  return transform(notes, keys, (n) => ({ ...n, lane: MIRROR_LANE[n.lane]! }));
+}
+
+/** Moves the selection in time; refused (returns null) if any note would leave the song. */
+export function shiftNotes(notes: Note[], keys: Set<string>, deltaMs: number, durationMs: number) {
+  const sel = notes.filter((n) => keys.has(noteKey(n)));
+  if (sel.some((n) => n.t + deltaMs < 0 || n.t + deltaMs + (n.durationMs ?? 0) > durationMs)) return null;
+  return transform(notes, keys, (n) => ({ ...n, t: Math.round(n.t + deltaMs) }));
+}
+
+export function deleteNotes(notes: Note[], keys: Set<string>): Note[] {
+  return notes.filter((n) => !keys.has(noteKey(n)));
+}
+
+/** Copied notes with times relative to the first one. */
+export function copyNotes(notes: Note[], keys: Set<string>): Note[] {
+  const sel = notes.filter((n) => keys.has(noteKey(n)));
+  const t0 = Math.min(...sel.map((n) => n.t));
+  return sel.map((n) => ({ ...n, t: n.t - t0 }));
+}
+
+/** Pastes copied notes starting at `atMs`; notes past the end of the song are left out. */
+export function pasteNotes(notes: Note[], clip: Note[], atMs: number, durationMs: number) {
+  let out = notes;
+  const keys = new Set<string>();
+  for (const c of clip) {
+    const n = { ...c, t: Math.round(atMs + c.t) };
+    if (n.t < 0 || n.t + (n.durationMs ?? 0) > durationMs) continue;
+    out = addNote(out, n);
+    keys.add(noteKey(n));
+  }
+  return { notes: out, keys };
+}
