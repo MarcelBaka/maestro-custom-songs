@@ -40,7 +40,9 @@ function songForGame(input: SongInput, profile: GestureProfile, workDir: string,
   const irs = new Map<string, ChartIR>();
   for (const d of m.difficulties) irs.set(d.id, convertChart(input.beatmaps.get(d.id)!, m.audio.durationMs, profile));
   const first = irs.get(slots.Easy)!;
-  const src = join(workDir, `${m.id}${extname(input.audioFile)}`);
+  // the staged source must not share a path with the converted output: for .ogg input both would be
+  // <id>.ogg, and ffmpeg refuses to write its own input ("cannot edit existing files in-place")
+  const src = join(workDir, `${m.id}.source${extname(input.audioFile)}`);
   writeFileSync(src, input.audio);
   const out = join(workDir, `${m.id}.ogg`);
   const tailSec = 2;

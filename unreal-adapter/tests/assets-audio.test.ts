@@ -63,11 +63,19 @@ describe("cover textures", () => {
   });
 });
 
-function zipSong(dir: string, id: string, opts: { cover?: Buffer } = {}) {
-  const audio = makeSineWav({ durationMs: 4000, sampleRate: 22050, clickBpm: 120 });
+function zipSong(dir: string, id: string, opts: { cover?: Buffer; format?: "wav" | "ogg" | "mp3" } = {}) {
+  const wav = makeSineWav({ durationMs: 4000, sampleRate: 22050, clickBpm: 120 });
+  const format = opts.format ?? "wav";
+  let audio: Uint8Array = wav;
+  if (format !== "wav") {
+    const src = join(dir, `${id}-src.wav`), enc = join(dir, `${id}-enc.${format}`);
+    writeFileSync(src, wav);
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", src, ...(format === "ogg" ? ["-c:a", "libvorbis"] : ["-c:a", "libmp3lame"]), enc]);
+    audio = new Uint8Array(readFileSync(enc));
+  }
   const p = newProject();
   p.meta = { id, title: `Song ${id}`, artist: "Gen", mapper: "M", version: "1.0.0" };
-  p.audio = { path: "audio.wav", durationMs: 4000, sha256: sha256Hex(audio) };
+  p.audio = { path: `audio.${format}`, durationMs: 4000, sha256: sha256Hex(audio) };
   p.difficulties = [{ id: "easy", name: "Easy", level: 1, notes: [{ t: 1000, lane: 0, type: "tap" }, { t: 2000, lane: 3, type: "tap" }] }];
   let zip = exportPackage(p, audio, { includeAudio: true }).zip;
   if (opts.cover) {
@@ -114,6 +122,17 @@ describe.skipIf(!install || !existsSync(install ?? "") || !hasFfmpeg)("generator
       const map = (m.exports[0]!.data as { properties: Array<{ value: { kind: string; entries?: unknown[] } }> }).properties[0]!.value;
       expect(map.kind).toBe("map");
       expect(map.entries!.length).toBe(orchestra === "idle" ? 0 : 14);
+    });
+  }
+  for (const format of ["ogg", "mp3"] as const) {
+    // regression (PR #2 review): for .ogg the staged source and the converted output used the same path,
+    // which ffmpeg refuses, so every OGG song failed the whole build
+    it(`builds a song whose package audio is ${format.toUpperCase()}`, () => {
+      const d = tempDir(`mcs-${format}-`);
+      const pakDir = resolveLayout(install!).pakDir;
+      const r = buildCustomSongsPak({ pakDir, songSources: [zipSong(d, `fmt_${format}`, { format })], profile, outDir: join(d, "out") });
+      expect(r.songs.map((x) => x.id)).toEqual([`fmt_${format}`]);
+      expect(validatePak(r.pakPath, new GameAssets(pakDir), profile, r.catalog.added).errors).toEqual([]);
     });
   }
   it("uses the package's own cover image", () => {
