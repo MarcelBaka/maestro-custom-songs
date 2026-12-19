@@ -225,6 +225,7 @@ export class Editor {
     $<HTMLSelectElement>("#difficulty").onchange = (e) => {
       this.diffIndex = Number((e.target as HTMLSelectElement).value);
       this.selection.clear();
+      if (this.previewMode) this.startPlayAlong(); // the preview follows the selected difficulty
       this.syncForm();
     };
     $("#btn-add-diff").onclick = () => {
@@ -577,7 +578,7 @@ export class Editor {
       if (done) this.commitTempo(done);
       else if (this.taps.length) toast("Tap at least 4 times in the rhythm of the song", "warn");
       this.taps = [];
-    }, 1500);
+    }, TAP_RESET_MS + 200); // wait as long as a tap may still arrive (slow tempos have up to 2 s between beats)
   }
 
   /** Applies a tapped tempo (and offset) as one undoable edit. */
@@ -600,6 +601,8 @@ export class Editor {
     btn.textContent = this.previewMode ? "✕ Exit preview" : "🎮 Game preview";
     this.canvas.style.cursor = this.previewMode ? "default" : "pointer";
     if (this.previewMode) {
+      // after the song ended, play() rewinds to the start: score from there, not from the end
+      if (!this.engine.playing && this.engine.positionMs() >= this.durationMs - 1) this.engine.seek(0);
       this.startPlayAlong();
       if (!this.engine.playing) void this.engine.play().then(() => this.refreshButtons());
     } else {
