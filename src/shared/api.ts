@@ -48,9 +48,22 @@ export interface GameProgress {
 }
 
 /** Everything the renderer may ask the main process to do (exposed by preload as window.mcs). */
+export interface OpenedProject {
+  project: ProjectFile;
+  /** The .mcsproj file, or null when a song package was opened (Save then asks where to save). */
+  path: string | null;
+  audio: AudioFilePayload | null;
+  /** File or folder it came from, for messages. */
+  source: string;
+  warnings: string[];
+}
+
 export interface McsApi {
   openAudio(): Promise<Result<AudioFilePayload | null>>;
-  openProject(): Promise<Result<{ project: ProjectFile; path: string; audio: AudioFilePayload | null } | null>>;
+  /** Opens a .mcsproj project or a song package ZIP (a package opens as a new, unsaved project). */
+  openProject(): Promise<Result<OpenedProject | null>>;
+  /** Opens an installed song (CustomSongs/<id>) as a new, unsaved project. */
+  openSongInEditor(id: string): Promise<Result<OpenedProject>>;
   saveProject(project: ProjectFile, path: string | null, audioAbsPath: string | null, saveAs: boolean): Promise<Result<{ path: string; project: ProjectFile } | null>>;
   validateProject(project: ProjectFile): Promise<ValidationIssue[]>;
   exportZip(project: ProjectFile, audioAbsPath: string, includeAudio: boolean): Promise<Result<{ path: string; fileName: string; sha256: string } | null>>;

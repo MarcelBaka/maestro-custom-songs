@@ -18,33 +18,51 @@
 
   <main>
     <section id="tab-editor" class="tab active">
+      <ol id="steps">
+        <li><b>1</b> Import a song</li>
+        <li><b>2</b> Set the tempo (BPM)</li>
+        <li><b>3</b> Click notes onto the lanes</li>
+        <li><b>4</b> Export the ZIP</li>
+      </ol>
+
       <div class="toolbar">
-        <button id="btn-new">New</button>
-        <button id="btn-open">Open…</button>
-        <button id="btn-save" title="Ctrl+S">Save</button>
-        <button id="btn-saveas">Save As…</button>
-        <span class="sep"></span>
-        <button id="btn-audio">Import Audio (OGG/MP3/WAV)…</button>
-        <span id="audio-name" class="muted">no audio</span>
+        <button id="btn-audio" class="primary">♫ Import Audio…</button>
+        <span id="audio-name" class="muted">no song loaded</span>
+        <span class="spacer"></span>
+        <button id="btn-new" class="secondary">New</button>
+        <button id="btn-open" class="secondary">Open…</button>
+        <button id="btn-save" class="secondary" title="Ctrl+S">Save</button>
+        <button id="btn-saveas" class="secondary">Save As…</button>
       </div>
 
       <div class="toolbar">
-        <button id="btn-play" title="Space">▶ Play</button>
-        <button id="btn-stop">■ Stop</button>
+        <button id="btn-play" class="primary" title="Space">▶ Play</button>
+        <button id="btn-stop" title="Back to the start">■ Stop</button>
         <span id="position" class="mono">0:00.00</span>
-        <label><input type="checkbox" id="chk-metronome" /> Metronome (M)</label>
-        <label><input type="checkbox" id="chk-hitsound" checked /> Hitsound</label>
         <span class="sep"></span>
-        <label>BPM <input id="bpm" type="number" min="20" max="400" step="0.01" /></label>
-        <label>Offset ms <input id="offset" type="number" min="-10000" max="10000" step="1" /></label>
-        <label>Snap <select id="snap"></select></label>
+        <label title="Beats per minute of the song">Tempo <input id="bpm" type="number" min="20" max="400" step="0.01" /> BPM</label>
+        <label title="Notes snap to this grid">Grid <select id="snap"></select> beat</label>
+        <label><input type="checkbox" id="chk-metronome" /> Metronome</label>
         <span class="sep"></span>
         <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
         <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>
+        <details class="more">
+          <summary>More</summary>
+          <label title="Shift the beat grid if the first beat is not at 0 ms">Grid offset <input id="offset" type="number" min="-10000" max="10000" step="1" /> ms</label>
+          <label><input type="checkbox" id="chk-hitsound" checked /> Click sound on notes</label>
+        </details>
       </div>
 
       <canvas id="timeline"></canvas>
-      <p class="hint">Click a lane: tap note · Alt+click: hold · right-click: delete · click the waveform: seek · wheel: scroll · Ctrl+wheel: zoom</p>
+      <div class="legend">
+        <span id="note-count" class="count"></span>
+        <span><kbd>Click</kbd> add or remove a note</span>
+        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> add a note at the playhead (tap along while it plays)</span>
+        <span><kbd>Space</kbd> play / pause</span>
+        <span><kbd>Click</kbd> the waveform to jump there</span>
+        <span><kbd>Wheel</kbd> scroll · <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zoom</span>
+        <span class="muted"><kbd>Alt</kbd>+click: long (hold) note — not playable in Maestro</span>
+      </div>
 
       <div class="columns">
         <fieldset>

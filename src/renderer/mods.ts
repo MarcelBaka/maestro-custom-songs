@@ -10,6 +10,8 @@ export class ModsView {
   private busy = false;
   /** Songs whose update was refused with E_AUDIO_REQUIRED (in case the index changed since the plan). */
   private readonly audioRequired = new Set<string>();
+  /** Set by index.ts: opens an installed song in the beatmap editor. */
+  onEdit?: (id: string) => void;
 
   init(): void {
     $("#btn-refresh-index").onclick = () => this.loadIndex(true);
@@ -111,6 +113,8 @@ export class ModsView {
     $("#installed-rows").replaceChildren(
       ...this.installed.map((s) => {
         const actions = el("td", { class: "actions" });
+        // Opening only reads the folder, so manually added songs can be opened too.
+        if (s.valid && this.onEdit) actions.append(button("Edit", () => this.onEdit!(s.id), "secondary"));
         let status: HTMLElement;
         if (s.ownership !== "managed") {
           // Added by hand (or with an untrustworthy receipt): shown, never modified.
