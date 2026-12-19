@@ -68,3 +68,7 @@ details.more[open] { display: flex; gap: 12px; align-items: center; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 14px; font-size: 12px; color: var(--muted); }
 .legend .count { color: var(--text); font-weight: 600; }
 kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin-right: 3px; border: 1px solid #39404d; border-bottom-width: 2px; border-radius: 4px; background: #101216; color: var(--text); font: 11px/16px system-ui; text-align: center; }
+details.automap[open] { display: block; }
+details.automap summary { color: var(--text); border-color: var(--accent); }
+.automap-panel { position: absolute; z-index: 10; top: 36px; left: 0; width: 340px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.automap-panel label { display: flex; gap: 8px; }

@@ -53,6 +53,8 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
 - Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`.
 - ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
+- Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
+- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit. A starting point for manual editing, not a finished map **[decision]**.
 
 ## 5. Mod manager (Stage 3)
 
