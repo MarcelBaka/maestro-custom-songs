@@ -195,7 +195,13 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         (report as unknown as { preview: unknown }).preview = { mode: editor.previewMode, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
         report.checks.gamePreview = editor.previewMode && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1;
         editor.togglePreview();
-        report.ok = report.ok && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
+        // entering the preview after the song ended starts from the beginning with every note open (PR #3 review)
+        editor.engine.seek(editor.engine.durationMs);
+        editor.togglePreview();
+        await sleep(200);
+        report.checks.previewFromEnd = !!editor.play && editor.play.judged.size === 0 && editor.engine.positionMs() < 1000;
+        editor.togglePreview();
+        report.ok = report.ok && report.checks.previewFromEnd && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
       }
     }
   } catch (e) {
