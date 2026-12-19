@@ -1,0 +1,50 @@
+# Compatibility — Maestro builds, formats, mods
+
+## Game builds
+
+| Steam build | EXE SHA-256 | Engine | Gesture profile | Status |
+|---|---|---|---|---|
+| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **STATIC_VERIFIED** — paks build and pass offline validation; **not verified in VR** |
+| build from 2026-08-10 (described by ScarVite/Maestro-Mods) | unknown | UE 4.27.2 | — | unsupported: no local measurement |
+
+Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows removing the mod. After a game update:
+
+1. `npm run unreal:probe -- "<game folder>" --hash-paks`;
+2. compare with [unreal-probe-report.md](unreal-probe-report.md) (classes, fields, enums, SoundWave/Texture2D layout);
+3. `MAESTRO_INSTALL_DIR=<game folder> npm test` (tests on real assets, including byte-for-byte writing);
+4. add a profile in `unreal-adapter/src/game-detector.ts` (`KNOWN_BUILDS`); only then is installing possible.
+
+`IN_GAME_VERIFIED` may only be set after a successful test following [VR_TEST_GUIDE.md](VR_TEST_GUIDE.md).
+
+## Project formats (unchanged)
+
+`song.json`, `*.beatmap.json`, `index.json` (`formatVersion: 1`) and `.mcsproj` are unchanged. The adapter only reads them; the same ZIP works in the editor, the manager, the Unity runtime and the Unreal adapter.
+
+| Beatmap element | In the game | Notes |
+|---|---|---|
+| `timing.bpm` | `Beats` grid + count-in (`NumInitialBeatsToSkip` = 4) | one BPM per song |
+| `timing.offsetMs` | shifts the grid | note times are already relative to the audio; the offset is not added a second time |
+| `notes[].t` | `ScoreBeat.BeatIndex` (exact time: count-in + t/1000) | zero quantization error |
+| `lane` 0/1/2/3 | `EScoreToken` Down(1)/Left(2)/Right(3)/Up(0) | presentation to be confirmed in VR |
+| `type: tap` | `TokenType` Normal(0) | |
+| `type: hold` | **not supported** | the game has no "hold" gesture type; `EDynamicsType::Sustain` is orchestra dynamics, so the build reports an error instead of dropping notes |
+| up to 3 notes at once | 1 `ScoreBeat` with 1–3 tokens | 4 at once → error |
+| difficulties (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sorted by `level`; missing slots share the map of the neighbouring difficulty |
+| OGG/MP3/WAV audio | SoundWave OGG 48 kHz stereo (inline) | ffmpeg conversion; ffmpeg must be on PATH |
+| `cover` PNG/JPG | Texture2D BGRA 512×512 | without a cover, a generated image is used |
+
+## Other mods
+
+- The pak overrides one official asset: the catalog `/Game/LEVEL/Teatro/DA_Tracks` (all original entries kept, ours appended). Everything else lives under `/Game/Mods/MaestroCustomSongs/`.
+- Another mod that overrides `DA_Tracks` (e.g. community paks that add songs the same way) is detected as a conflict and the install is blocked, because the engine uses only one catalog.
+- Other mods' files are not read beyond their index and are never changed or removed.
+
+## Environment
+
+| Component | Requirement |
+|---|---|
+| OS | Windows 10/11 x64 (Steam, PCVR); building paks also works without a headset |
+| ffmpeg | on PATH (tested with 9.1) |
+| Node | 22.12+ (CI: 22; locally 26) |
+| .NET | 8 SDK for the C# core tests |
+| Unity | 6000.3.29f1, only as the runtime test environment |

@@ -30,30 +30,67 @@ export interface View {
   pxPerMs: number;
 }
 
-export const LAYOUT = { waveH: 140, laneH: 44, lanes: 4, rulerH: 18 };
+/** gutter: lane names on the left; ruler: time labels; wave: waveform strip; lanes: note rows. */
+export const LAYOUT = { gutter: 92, rulerH: 22, waveH: 84, laneH: 62, lanes: 4 };
+
+/**
+ * Lanes as the game reads them: 0=Down, 1=Left, 2=Right, 3=Up (gesture tokens).
+ * Rows are drawn top to bottom as Up, Left, Right, Down so they read like the gestures.
+ */
+export const LANES: Record<number, { name: string; arrow: string; color: string; key: string }> = {
+  0: { name: "Down", arrow: "↓", color: "#ff6b6b", key: "ArrowDown" },
+  1: { name: "Left", arrow: "←", color: "#ffd166", key: "ArrowLeft" },
+  2: { name: "Right", arrow: "→", color: "#06d6a0", key: "ArrowRight" },
+  3: { name: "Up", arrow: "↑", color: "#4cc9f0", key: "ArrowUp" },
+};
+export const ROW_ORDER = [3, 1, 2, 0];
+
+const LANES_TOP = LAYOUT.rulerH + LAYOUT.waveH;
+export const CANVAS_H = LANES_TOP + LAYOUT.laneH * LAYOUT.lanes;
 
 export function msToX(v: View, ms: number): number {
-  return (ms - v.startMs) * v.pxPerMs;
+  return LAYOUT.gutter + (ms - v.startMs) * v.pxPerMs;
 }
 export function xToMs(v: View, x: number): number {
-  return v.startMs + x / v.pxPerMs;
+  return v.startMs + (x - LAYOUT.gutter) / v.pxPerMs;
 }
+function rowY(lane: number): number {
+  return LANES_TOP + ROW_ORDER.indexOf(lane) * LAYOUT.laneH;
+}
+/** Lane under the pointer, or undefined over the ruler/waveform. */
 export function laneAt(y: number): number | undefined {
-  const top = LAYOUT.rulerH + LAYOUT.waveH;
-  if (y < top) return undefined;
-  const l = Math.floor((y - top) / LAYOUT.laneH);
-  return l >= 0 && l < LAYOUT.lanes ? l : undefined;
+  if (y < LANES_TOP) return undefined;
+  const row = Math.floor((y - LANES_TOP) / LAYOUT.laneH);
+  return row >= 0 && row < LAYOUT.lanes ? ROW_ORDER[row] : undefined;
+}
+export function inGutter(x: number): boolean {
+  return x < LAYOUT.gutter;
 }
 
-const LANE_COLORS = ["#ff6b6b", "#ffd166", "#06d6a0", "#4cc9f0"];
+function fmtTime(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 
-export function draw(
-  canvas: HTMLCanvasElement,
-  s: { view: View; peaks: Float32Array | null; durationMs: number; timing: Timing; notes: Note[]; positionMs: number; hover?: { ms: number; lane: number } },
-): void {
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+export interface DrawState {
+  view: View;
+  peaks: Float32Array | null;
+  durationMs: number;
+  timing: Timing;
+  notes: Note[];
+  positionMs: number;
+  hover?: { ms: number; lane: number; remove: boolean };
+}
+
+export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
-  const h = LAYOUT.rulerH + LAYOUT.waveH + LAYOUT.laneH * LAYOUT.lanes;
+  const h = CANVAS_H;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -64,42 +101,68 @@ export function draw(
   g.fillStyle = "#15171c";
   g.fillRect(0, 0, w, h);
   const { view } = s;
+  const G = LAYOUT.gutter;
   const endMs = xToMs(view, w);
   const waveTop = LAYOUT.rulerH;
-  const laneTop = waveTop + LAYOUT.waveH;
 
-  // beat grid
-  const beat = 60000 / s.timing.bpm;
-  const sub = beat / s.timing.snap;
-  const firstTick = Math.ceil((view.startMs - s.timing.offsetMs) / sub);
-  const subPx = sub * view.pxPerMs;
-  for (let k = firstTick; s.timing.offsetMs + k * sub < endMs; k++) {
-    const ms = s.timing.offsetMs + k * sub;
-    if (ms < 0 || ms > s.durationMs) continue;
-    const x = Math.round(msToX(view, ms)) + 0.5;
-    const isBeat = k % s.timing.snap === 0;
-    const isBar = isBeat && (k / s.timing.snap) % 4 === 0;
-    if (!isBeat && subPx < 6) continue;
-    g.strokeStyle = isBar ? "#5a6170" : isBeat ? "#3a404c" : "#262a33";
+  // lane rows (tinted with their gesture colour)
+  for (const lane of ROW_ORDER) {
+    const y = rowY(lane);
+    g.fillStyle = LANES[lane]!.color + "10";
+    g.fillRect(G, y, w - G, LAYOUT.laneH);
+    g.strokeStyle = "#262a33";
     g.beginPath();
-    g.moveTo(x, isBeat ? 0 : waveTop);
-    g.lineTo(x, h);
+    g.moveTo(G, y + 0.5);
+    g.lineTo(w, y + 0.5);
     g.stroke();
-    if (isBar) {
-      g.fillStyle = "#8a93a6";
-      g.font = "11px system-ui";
-      g.fillText(String(k / s.timing.snap / 4 + 1), x + 3, 12);
-    }
   }
 
-  // waveform
-  if (s.peaks) {
+  if (!s.peaks) {
+    // empty state: say what to do instead of silently ignoring clicks
+    g.fillStyle = "#e6e8ee";
+    g.font = "600 18px system-ui";
+    g.textAlign = "center";
+    g.fillText("Start by importing a song", G + (w - G) / 2, LANES_TOP + 70);
+    g.fillStyle = "#8a93a6";
+    g.font = "14px system-ui";
+    g.fillText("Click anywhere here, or use “Import Audio”. OGG, MP3 or WAV.", G + (w - G) / 2, LANES_TOP + 98);
+    g.textAlign = "left";
+  } else {
+    // beat grid: bars strong, beats medium, grid subdivisions faint
+    const beat = 60000 / s.timing.bpm;
+    const sub = beat / s.timing.snap;
+    const subPx = sub * view.pxPerMs;
+    const barPx = beat * 4 * view.pxPerMs;
+    const labelEvery = Math.max(1, Math.ceil(56 / barPx));
+    const firstTick = Math.ceil((view.startMs - s.timing.offsetMs) / sub);
+    g.font = "11px system-ui";
+    for (let k = firstTick; s.timing.offsetMs + k * sub < endMs; k++) {
+      const ms = s.timing.offsetMs + k * sub;
+      if (ms < 0 || ms > s.durationMs) continue;
+      const x = Math.round(msToX(view, ms)) + 0.5;
+      if (x < G) continue;
+      const isBeat = k % s.timing.snap === 0;
+      const bar = k / s.timing.snap / 4;
+      const isBar = isBeat && Number.isInteger(bar);
+      if (!isBeat && subPx < 7) continue;
+      g.strokeStyle = isBar ? "#566070" : isBeat ? "#363c48" : "#23272f";
+      g.beginPath();
+      g.moveTo(x, isBar ? 0 : waveTop);
+      g.lineTo(x, h);
+      g.stroke();
+      if (isBar && bar % labelEvery === 0) {
+        g.fillStyle = "#8a93a6";
+        g.fillText(fmtTime(ms), x + 4, 15);
+      }
+    }
+
+    // waveform
     const mid = waveTop + LAYOUT.waveH / 2;
-    const amp = LAYOUT.waveH / 2 - 4;
+    const amp = LAYOUT.waveH / 2 - 6;
     g.fillStyle = "#7f8cff";
-    for (let x = 0; x < w; x++) {
-      const a = Math.floor(xToMs(view, x) / 5);
-      const b = Math.max(a + 1, Math.floor(xToMs(view, x + 1) / 5));
+    for (let x = G; x < w; x++) {
+      const a = Math.floor(xToMs(view, x) / PEAK_MS);
+      const b = Math.max(a + 1, Math.floor(xToMs(view, x + 1) / PEAK_MS));
       let min = 1;
       let max = -1;
       for (let i = Math.max(0, a); i < Math.min(b, s.peaks.length / 2); i++) {
@@ -108,46 +171,91 @@ export function draw(
       }
       if (max >= min) g.fillRect(x, mid - max * amp, 1, Math.max(1, (max - min) * amp));
     }
-  }
-  // end of song marker
-  const endX = msToX(view, s.durationMs);
-  if (endX < w) {
-    g.fillStyle = "rgba(255,80,80,0.12)";
-    g.fillRect(endX, 0, w - endX, h);
-  }
 
-  // lanes and notes
-  for (let l = 0; l < LAYOUT.lanes; l++) {
-    const y = laneTop + l * LAYOUT.laneH;
-    g.fillStyle = l % 2 ? "rgba(255,255,255,0.025)" : "rgba(255,255,255,0.05)";
-    g.fillRect(0, y, w, LAYOUT.laneH);
-  }
-  for (const n of s.notes) {
-    const x = msToX(view, n.t);
-    const x2 = msToX(view, n.t + (n.durationMs ?? 0));
-    if (x2 < -10 || x > w + 10) continue;
-    const y = laneTop + n.lane * LAYOUT.laneH;
-    const past = n.t + (n.durationMs ?? 0) > s.durationMs;
-    g.fillStyle = past ? "#ff3b3b" : LANE_COLORS[n.lane]!;
-    if (n.type === "hold") {
-      g.globalAlpha = 0.45;
-      g.fillRect(x, y + 14, x2 - x, LAYOUT.laneH - 28);
-      g.globalAlpha = 1;
+    // after the end of the audio: notes there block the export
+    const endX = Math.max(G, msToX(view, s.durationMs));
+    if (endX < w) {
+      g.fillStyle = "rgba(255,80,80,0.12)";
+      g.fillRect(endX, 0, w - endX, h);
+      g.fillStyle = "#ff8a8a";
+      g.fillText("end of song", endX + 6, waveTop + 14);
     }
-    g.fillRect(x - 4, y + 6, 8, LAYOUT.laneH - 12);
-  }
-  if (s.hover) {
-    g.strokeStyle = "rgba(255,255,255,0.5)";
-    g.strokeRect(msToX(view, s.hover.ms) - 4, laneTop + s.hover.lane * LAYOUT.laneH + 6, 8, LAYOUT.laneH - 12);
+
+    // notes: rounded markers with the gesture arrow
+    const size = 34;
+    for (const n of s.notes) {
+      const x = msToX(view, n.t);
+      const x2 = msToX(view, n.t + (n.durationMs ?? 0));
+      if (x2 < G - size || x > w + size) continue;
+      const y = rowY(n.lane) + (LAYOUT.laneH - size) / 2;
+      const past = n.t + (n.durationMs ?? 0) > s.durationMs;
+      const color = past ? "#ff3b3b" : LANES[n.lane]!.color;
+      if (n.type === "hold") {
+        g.fillStyle = color + "66";
+        roundRect(g, x, y + 10, Math.max(0, x2 - x), size - 20, 6);
+        g.fill();
+      }
+      g.fillStyle = color;
+      roundRect(g, x - size / 2, y, size, size, 8);
+      g.fill();
+      g.fillStyle = "#15171c";
+      g.font = "bold 20px system-ui";
+      g.textAlign = "center";
+      g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + 7);
+      g.textAlign = "left";
+    }
+
+    // hover preview: ghost note to add, or a cross over the note a click would remove
+    if (s.hover) {
+      const x = msToX(view, s.hover.ms);
+      const y = rowY(s.hover.lane) + (LAYOUT.laneH - size) / 2;
+      if (s.hover.remove) {
+        g.strokeStyle = "#ffffff";
+        g.lineWidth = 2;
+        roundRect(g, x - size / 2 - 3, y - 3, size + 6, size + 6, 10);
+        g.stroke();
+        g.lineWidth = 1;
+      } else if (x >= G) {
+        g.globalAlpha = 0.35;
+        g.fillStyle = LANES[s.hover.lane]!.color;
+        roundRect(g, x - size / 2, y, size, size, 8);
+        g.fill();
+        g.globalAlpha = 1;
+      }
+    }
+
+    // playhead
+    const px = Math.round(msToX(view, s.positionMs)) + 0.5;
+    if (px >= G) {
+      g.strokeStyle = "#ffffff";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(px, 0);
+      g.lineTo(px, h);
+      g.stroke();
+      g.lineWidth = 1;
+    }
   }
 
-  // playhead
-  const px = Math.round(msToX(view, s.positionMs)) + 0.5;
-  g.strokeStyle = "#ffffff";
-  g.lineWidth = 2;
+  // gutter: lane names, drawn last so nothing scrolls over them
+  g.fillStyle = "#1d2027";
+  g.fillRect(0, 0, G, h);
+  g.strokeStyle = "#2c313b";
   g.beginPath();
-  g.moveTo(px, 0);
-  g.lineTo(px, h);
+  g.moveTo(G - 0.5, 0);
+  g.lineTo(G - 0.5, h);
   g.stroke();
-  g.lineWidth = 1;
+  g.font = "12px system-ui";
+  g.fillStyle = "#8a93a6";
+  g.fillText("Song", 12, waveTop + LAYOUT.waveH / 2 + 4);
+  for (const lane of ROW_ORDER) {
+    const y = rowY(lane) + LAYOUT.laneH / 2;
+    const info = LANES[lane]!;
+    g.fillStyle = info.color;
+    g.font = "bold 20px system-ui";
+    g.fillText(info.arrow, 12, y + 7);
+    g.font = "600 13px system-ui";
+    g.fillStyle = "#e6e8ee";
+    g.fillText(info.name, 38, y + 5);
+  }
 }

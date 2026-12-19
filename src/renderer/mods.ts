@@ -10,10 +10,12 @@ export class ModsView {
   private busy = false;
   /** Songs whose update was refused with E_AUDIO_REQUIRED (in case the index changed since the plan). */
   private readonly audioRequired = new Set<string>();
+  /** Set by index.ts: opens an installed song in the beatmap editor. */
+  onEdit?: (id: string) => void;
 
   init(): void {
     $("#btn-refresh-index").onclick = () => this.loadIndex(true);
-    $("#btn-install-zip").onclick = () => this.run(() => window.mcs.modsInstallZip(), "Zainstalowano z ZIP");
+    $("#btn-install-zip").onclick = () => this.run(() => window.mcs.modsInstallZip(), "Installed from ZIP");
     $("#mods-search").oninput = () => this.renderIndex();
     $("#btn-songs-root").onclick = async () => {
       const r = await window.mcs.chooseSongsRoot();
@@ -35,19 +37,19 @@ export class ModsView {
     $<HTMLInputElement>("#index-url").value = s.indexUrl;
     await this.loadInstalled();
     if (s.indexUrl) await this.loadIndex(false);
-    else $("#index-status").textContent = "Ustaw adres index.json (repozytorium GitHub), aby przeglądać utwory.";
+    else $("#index-status").textContent = "Set the index.json address (GitHub repository) to browse songs.";
   }
 
   private async loadIndex(force: boolean): Promise<void> {
-    $("#index-status").textContent = "Pobieranie indeksu…";
+    $("#index-status").textContent = "Fetching the index…";
     const r = await window.mcs.modsIndex(force);
     if (!r.ok) {
-      $("#index-status").textContent = `Błąd indeksu: ${r.error}`;
+      $("#index-status").textContent = `Index error: ${r.error}`;
       return;
     }
     this.index = r.value;
-    const src = { network: "z sieci", cache: "z cache", "cache-revalidated": "z cache (sprawdzony ETag)", "cache-offline": "z cache — tryb offline" }[r.value.source];
-    $("#index-status").textContent = `${r.value.index.songs.length} utworów · ${src} · ${new Date(r.value.fetchedAt).toLocaleString()}`;
+    const src = { network: "from the network", cache: "from cache", "cache-revalidated": "from cache (ETag checked)", "cache-offline": "from cache — offline" }[r.value.source];
+    $("#index-status").textContent = `${r.value.index.songs.length} songs · ${src} · ${new Date(r.value.fetchedAt).toLocaleString()}`;
     this.renderIndex();
   }
 
@@ -69,9 +71,12 @@ export class ModsView {
         if (r.code === "E_AUDIO_REQUIRED") {
           const id = r.details?.id;
           if (typeof id === "string") this.audioRequired.add(id);
-          toast("Nowa wersja wymaga innego pliku audio. Użyj „Wskaż audio do aktualizacji” — obecna wersja nie została zmieniona.", "warn");
-        } else if (r.error !== "Anulowano") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
-      } else if (r.value !== null) toast(okMsg);
+          toast("The new version needs a different audio file. Use “Choose Audio for Update” — the installed version was not changed.", "warn");
+        } else if (r.error !== "Cancelled") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
+      } else if (r.value !== null) {
+        toast(okMsg);
+        void window.mcs.gameSongsChanged(); // the game pak must be rebuilt
+      }
     } finally {
       this.busy = false;
       document.body.classList.remove("busy");
@@ -89,16 +94,16 @@ export class ModsView {
         const actions = el("td", { class: "actions" });
         const plan = planUpdate(s, inst);
         if (!inst) {
-          actions.append(button("Instaluj", () => this.run(() => window.mcs.modsInstall(s.id, "full"), `Zainstalowano ${s.title}`)));
+          actions.append(button("Install", () => this.run(() => window.mcs.modsInstall(s.id, "full"), `Installed ${s.title}`)));
           if (s.packages.some((p) => p.variant === "noaudio"))
-            actions.append(button("Bez audio", () => this.run(() => window.mcs.modsInstall(s.id, "noaudio"), `Zainstalowano ${s.title} (bez audio)`), "secondary"));
+            actions.append(button("Without Audio", () => this.run(() => window.mcs.modsInstall(s.id, "noaudio"), `Installed ${s.title} (without audio)`), "secondary"));
         } else if (inst.ownership !== "managed") {
-          actions.append(el("span", { class: "muted", title: inst.ownershipReason ?? "" }, "dodany ręcznie — bez zmian"));
+          actions.append(el("span", { class: "muted", title: inst.ownershipReason ?? "" }, "added manually — not changed"));
         } else if (plan && (plan.audioRequired || this.audioRequired.has(s.id))) {
-          actions.append(button("Wskaż audio do aktualizacji", () => this.run(() => window.mcs.modsUpdate(s.id, true), `Zaktualizowano ${s.title} do ${plan.version}`)));
+          actions.append(button("Choose Audio for Update", () => this.run(() => window.mcs.modsUpdate(s.id, true), `Updated ${s.title} to ${plan.version}`)));
         } else if (plan) {
-          actions.append(button(`Aktualizuj do ${plan.version}`, () => this.run(() => window.mcs.modsUpdate(s.id, false), `Zaktualizowano ${s.title}`)));
-        } else actions.append(el("span", { class: "muted" }, "zainstalowany"));
+          actions.append(button(`Update to ${plan.version}`, () => this.run(() => window.mcs.modsUpdate(s.id, false), `Updated ${s.title}`)));
+        } else actions.append(el("span", { class: "muted" }, "installed"));
         return el("tr", {}, el("td", {}, s.title), el("td", {}, s.artist), el("td", {}, s.mapper), el("td", {}, s.version), actions);
       }),
     );
@@ -108,14 +113,16 @@ export class ModsView {
     $("#installed-rows").replaceChildren(
       ...this.installed.map((s) => {
         const actions = el("td", { class: "actions" });
+        // Opening only reads the folder, so manually added songs can be opened too.
+        if (s.valid && this.onEdit) actions.append(button("Edit", () => this.onEdit!(s.id), "secondary"));
         let status: HTMLElement;
         if (s.ownership !== "managed") {
           // Added by hand (or with an untrustworthy receipt): shown, never modified.
-          status = el("span", { class: "muted", title: s.ownershipReason ?? "" }, "Dodany ręcznie");
+          status = el("span", { class: "muted", title: s.ownershipReason ?? "" }, "Added manually");
         } else {
-          if (s.valid && !s.hasAudio) actions.append(button("Uzupełnij audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Dodano audio do ${s.title}`)));
-          actions.append(button("Usuń", () => this.run(() => window.mcs.modsRemove(s.id), `Usunięto ${s.title}`), "danger"));
-          status = !s.valid ? el("span", { class: "bad", title: s.problems.join("\n") }, "niepoprawny") : s.hasAudio ? el("span", { class: "ok" }, "gotowy") : el("span", { class: "warn" }, "Wymaga audio");
+          if (s.valid && !s.hasAudio) actions.append(button("Add Audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Added audio to ${s.title}`)));
+          actions.append(button("Remove", () => this.run(() => window.mcs.modsRemove(s.id), `Removed ${s.title}`), "danger"));
+          status = !s.valid ? el("span", { class: "bad", title: s.problems.join("\n") }, "invalid") : s.hasAudio ? el("span", { class: "ok" }, "ready") : el("span", { class: "warn" }, "Needs audio");
         }
         return el("tr", {}, el("td", {}, s.title), el("td", {}, s.id), el("td", {}, s.version), el("td", {}, status), actions);
       }),

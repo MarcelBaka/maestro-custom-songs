@@ -54,7 +54,7 @@ async function main() {
   // 1. editor export ------------------------------------------------------------
   const audio = new Uint8Array(readFileSync(join(repo, "fixtures", "audio", "synthetic.ogg")));
   const p = newProject();
-  p.meta = { id: "pipeline.synthetic-ogg", title: "Pipeline – syntetyczny OGG", artist: "Generator", mapper: "Pipeline", version: "1.0.0", tags: ["test"] };
+  p.meta = { id: "pipeline.synthetic-ogg", title: "Pipeline – synthetic OGG", artist: "Generator", mapper: "Pipeline", version: "1.0.0", tags: ["test"] };
   p.audio = { path: "synthetic.ogg", durationMs: 2000, sha256: sha256Hex(audio) };
   p.timing = { bpm: 120, offsetMs: 0, snap: 4 };
   const notes: Note[] = [];

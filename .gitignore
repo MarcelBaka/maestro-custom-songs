@@ -1,6 +1,7 @@
 node_modules/
 dist/
 out/
+release/
 *.log
 unity-plugin/**/bin/
 unity-plugin/**/obj/
