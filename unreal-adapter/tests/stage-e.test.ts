@@ -135,7 +135,9 @@ describe("install / update / restore / remove", () => {
     expect(readdirSync(g.modsDir)).toEqual([MOD_PAK_NAME]);
     expect(sha(readFileSync(join(g.modsDir, MOD_PAK_NAME)))).toBe(r.pakSha256);
     expect(existsSync(r.backup)).toBe(true);
-    expect(readdirSync(join(state, "save-backups"))).toHaveLength(1);
+    const saveBackups = readdirSync(join(state, "save-backups"));
+    expect(saveBackups).toHaveLength(1);
+    expect(readFileSync(join(state, "save-backups", saveBackups[0]!, "Profile.sav"), "utf8")).toBe("save data"); // the copy landed in the non-ASCII state folder
     expect(sha(readFileSync(g.chunk))).toBe(chunkBefore);
     const st = await installer().status();
     expect(st.mod.state).toBe("INSTALLED");
