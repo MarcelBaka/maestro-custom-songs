@@ -28,6 +28,8 @@ export interface ProjectFile {
   } | null;
   timing: Timing;
   difficulties: ProjectDifficulty[];
+  /** Optional cover image (PNG or JPEG), stored like the audio path. Added later: older projects have none. */
+  cover?: { path: string } | null;
 }
 
 export function newProject(): ProjectFile {

@@ -8,6 +8,8 @@ export interface ImportedSong {
   project: ProjectFile;
   /** Name of the audio file inside the package, or null for a package without audio. */
   audioFile: string | null;
+  /** Name of the cover image inside the package, or null. */
+  coverFile: string | null;
   /** Things the editor changes when it opens the package (it keeps one tempo for all difficulties). */
   warnings: string[];
 }
@@ -47,6 +49,7 @@ export function projectFromPackage(files: Map<string, Uint8Array>, sha256: (data
     audio: { path: manifest.audio.file, durationMs: manifest.audio.durationMs, sha256: manifest.audio.sha256 },
     timing: { ...first.timing },
     difficulties: manifest.difficulties.map((d) => ({ id: d.id, name: d.name, level: d.level, notes: sortNotes(beatmaps.get(d.id)!.notes.map(copyNote)) })),
+    ...(manifest.cover ? { cover: { path: manifest.cover } } : {}),
   };
-  return { project, audioFile: hasAudio ? manifest.audio.file : null, warnings };
+  return { project, audioFile: hasAudio ? manifest.audio.file : null, coverFile: manifest.cover ?? null, warnings };
 }

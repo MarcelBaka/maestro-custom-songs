@@ -51,10 +51,18 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Canvas waveform with a beat grid, notes and a position marker.
 - BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 divisions per beat), 4 lanes (lane 0–3) **[decision]**.
 - Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
-- Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`.
+- Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`; clicks fade in over 2 ms and pass a 400 Hz high-pass (no low thump), and a limiter keeps music plus clicks from clipping.
+- Looks: a "Look" picker in the header switches between seven themes matching the Figma design sets (A Studio — default, B Concert Hall, C Daylight, D Neon Stage, E Sheet Music, F Terminal, G Pastel). A theme changes colours, fonts and corner radius of the page and the timeline/preview canvases, is remembered by the app, and never touches projects or packages **[decision]**.
+- Sound settings for listening in the editor: music volume, a 3-band equaliser (bass 150 Hz shelf, mid 1 kHz, treble 4 kHz shelf, ±12 dB) and click volume, remembered by the app; bass starts at −6 dB. They never change the exported audio **[decision]**.
 - ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
 - Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
-- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit. A starting point for manual editing, not a finished map **[decision]**.
+- Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit; can fill Easy, Normal and Hard at once. A starting point for manual editing, not a finished map **[decision]**.
+- Maestro checks while mapping: hold notes and more than three notes at once (which the pak build refuses) are marked on the timeline and listed under Validation; gestures less than 100 ms apart are a warning only. They do not block the ZIP export, which stays game-independent **[decision]**.
+- Selection: Shift+drag box, Ctrl+A; move by dragging (snapped, refused past the song), copy/paste at the playhead, delete, mirror lanes (Up↔Down, Left↔Right) — each one undoable edit **[decision]**.
+- Tap tempo (button or T): median of the tap intervals; taps while the song plays also set the grid offset **[decision]**.
+- Game-style preview: gestures fall towards a hit line and the arrow keys are judged (perfect ±50 ms, good ±120 ms); an approximation for checking playability, not the real Maestro view **[decision]**.
+- Cover image (PNG/JPEG) chosen in the editor, packed as `cover.png`/`cover.jpg` (`song.json` `cover`); the `.mcsproj` gains an optional `cover` field — older projects open unchanged **[decision]**.
+- Drag and drop: audio, a song ZIP, a `.mcsproj` or a cover dropped on the editor opens it; a ZIP dropped on the Mods tab is installed like "Install from ZIP". The file path is resolved in the preload from the dropped `File` (Electron `webUtils`), so the renderer cannot name arbitrary files **[decision]**.
 
 ## 5. Mod manager (Stage 3)
 
@@ -64,6 +72,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Update: semver comparison with the index and installing the newer version in a transaction.
 - Adding audio: for a package without audio the user chooses a file; its SHA-256 must equal `audio.sha256`.
 - Removing a song.
+- Sharing: an `index.json` generator builds the index from exported ZIPs and the address they will be downloaded from (`https://`, or `http://` for localhost only); every ZIP is validated like an install, both variants of a song must agree on version and audio hash, only the newest version is listed, and skipped files are reported **[decision]**.
 - The manager changes only folders it installed itself (§5.3); an update must never leave a song without working audio (§5.4).
 - `http://` addresses are allowed only for loopback hosts (test server); otherwise only `https://`.
 
