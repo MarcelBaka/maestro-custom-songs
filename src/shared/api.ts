@@ -81,6 +81,15 @@ export interface McsApi {
   buildSongIndex(baseUrl: string): Promise<Result<{ path: string; songs: number; packages: number; skipped: Array<{ fileName: string; reason: string }> } | null>>;
   saveProject(project: ProjectFile, path: string | null, audioAbsPath: string | null, saveAs: boolean): Promise<Result<{ path: string; project: ProjectFile } | null>>;
   validateProject(project: ProjectFile): Promise<ValidationIssue[]>;
+  /** Keeps a recovery copy of unsaved work (audio and cover only if the user chose them). */
+  autosaveProject(project: ProjectFile, audioAbsPath: string | null, originalPath: string | null): Promise<Result<true>>;
+  clearAutosave(): Promise<Result<true>>;
+  /** Unsaved work left by a crash or a forced close, if any. */
+  getRecovery(): Promise<{ savedAt: number; title: string; originalPath: string | null } | null>;
+  openRecovery(): Promise<Result<OpenedProject>>;
+  /** The close prompt chose "Save": save, then call closeWindow. */
+  onSaveAndClose(cb: () => void): void;
+  closeWindow(): Promise<void>;
   exportZip(project: ProjectFile, audioAbsPath: string, includeAudio: boolean): Promise<Result<{ path: string; fileName: string; sha256: string } | null>>;
 
   getSettings(): Promise<Settings>;
@@ -94,6 +103,10 @@ export interface McsApi {
   modsUpdate(id: string, pickAudio: boolean): Promise<Result<InstallReceipt | null>>;
   modsFillAudio(id: string): Promise<Result<InstallReceipt | null>>;
   modsRemove(id: string): Promise<Result<true>>;
+  /** Cancels the index fetch, download or update in progress (it then fails with E_CANCELLED). */
+  modsCancel(): Promise<void>;
+  /** Download progress of the current Mods tab operation (total is the size from the index). */
+  onModsProgress(cb: (p: { received: number; total: number }) => void): void;
 
   gameOverview(): Promise<Result<GameOverview>>;
   gameDetect(): Promise<Result<{ found: SteamGame[]; overview: GameOverview }>>;

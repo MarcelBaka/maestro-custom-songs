@@ -110,13 +110,17 @@ export function sha256OfFile(path: string): Promise<string> {
   });
 }
 
+/**
+ * True when Maestro is running — and also when the process list cannot be read: changing mods under a running
+ * game is the risk this check exists for, so an unknown state blocks instead of allowing (fail closed).
+ */
 export function isMaestroRunning(): boolean {
   if (process.platform !== "win32") return false;
   try {
-    const out = execFileSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).toLowerCase();
+    const out = execFileSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).toLowerCase();
     return MAESTRO_PROCESSES.some((p) => out.includes(`"${p.toLowerCase()}"`));
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -262,7 +266,7 @@ export class GameInstaller {
   // ------------------------------------------------------------ install
 
   private assertNotRunning() {
-    if (this.running()) throw new GameInstallError("E_GAME_RUNNING", "Maestro is running — close the game before changing mods");
+    if (this.running()) throw new GameInstallError("E_GAME_RUNNING", "Maestro is running (or the process list could not be read) — close the game before changing mods");
   }
 
   private async assertCompatible(): Promise<{ fp: BuildFingerprint; profile: BuildProfile }> {

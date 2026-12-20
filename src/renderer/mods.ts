@@ -4,6 +4,8 @@ import { planUpdate } from "../core/manager/plan";
 import type { Result } from "../shared/api";
 import { $, button, el, toast } from "./ui";
 
+const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+
 export class ModsView {
   private index: IndexResult | null = null;
   private installed: InstalledSong[] = [];
@@ -15,6 +17,13 @@ export class ModsView {
 
   init(): void {
     $("#btn-refresh-index").onclick = () => this.loadIndex(true);
+    $("#btn-mods-cancel").onclick = () => void window.mcs.modsCancel();
+    window.mcs.onModsProgress(({ received, total }) => {
+      const bar = $<HTMLProgressElement>("#mods-progress-bar");
+      bar.max = Math.max(1, total);
+      bar.value = received;
+      $("#mods-progress-text").textContent = `${mb(received)} of ${mb(total)}`;
+    });
     $("#btn-install-zip").onclick = () => this.run(() => window.mcs.modsInstallZip(), "Installed from ZIP");
     $("#mods-search").oninput = () => this.renderIndex();
     $("#btn-songs-root").onclick = async () => {
@@ -26,7 +35,12 @@ export class ModsView {
     };
     $("#btn-build-index").onclick = () => void this.buildIndex();
     $("#btn-save-index-url").onclick = async () => {
-      await window.mcs.setSettings({ indexUrl: $<HTMLInputElement>("#index-url").value.trim() });
+      try {
+        await window.mcs.setSettings({ indexUrl: $<HTMLInputElement>("#index-url").value.trim() });
+      } catch (e) {
+        // e.g. an http:// address: only https:// is accepted
+        return toast(String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), "error");
+      }
       await this.loadIndex(true);
     };
     void this.refreshAll();
@@ -43,9 +57,9 @@ export class ModsView {
 
   private async loadIndex(force: boolean): Promise<void> {
     $("#index-status").textContent = "Fetching the index…";
-    const r = await window.mcs.modsIndex(force);
+    const r = await this.withProgress(() => window.mcs.modsIndex(force));
     if (!r.ok) {
-      $("#index-status").textContent = `Index error: ${r.error}`;
+      $("#index-status").textContent = r.code === "E_CANCELLED" ? "Cancelled — press Refresh Index to try again." : `Index error: ${r.error}`;
       return;
     }
     this.index = r.value;
@@ -79,18 +93,33 @@ export class ModsView {
     toast(`index.json created with ${v.songs} song${v.songs === 1 ? "" : "s"} — upload it next to the ZIPs`);
   }
 
+  /** Shows the progress bar with a Cancel button while a network operation runs. */
+  private async withProgress<T>(fn: () => Promise<T>): Promise<T> {
+    const box = $("#mods-progress");
+    $<HTMLProgressElement>("#mods-progress-bar").removeAttribute("value"); // indeterminate until bytes arrive
+    $("#mods-progress-text").textContent = "Connecting…";
+    const shown = setTimeout(() => (box.hidden = false), 250); // no flicker for cached or local operations
+    try {
+      return await fn();
+    } finally {
+      clearTimeout(shown);
+      box.hidden = true;
+    }
+  }
+
   private async run<T>(fn: () => Promise<Result<T>>, okMsg: string): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     document.body.classList.add("busy");
     try {
-      const r = await fn();
+      const r = await this.withProgress(fn);
       if (!r.ok) {
         if (r.code === "E_AUDIO_REQUIRED") {
           const id = r.details?.id;
           if (typeof id === "string") this.audioRequired.add(id);
           toast("The new version needs a different audio file. Use “Choose Audio for Update” — the installed version was not changed.", "warn");
-        } else if (r.error !== "Cancelled") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
+        } else if (r.code === "E_CANCELLED") toast("Cancelled — nothing was changed", "warn");
+        else if (r.error !== "Cancelled") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
       } else if (r.value !== null) {
         toast(okMsg);
         void window.mcs.gameSongsChanged(); // the game pak must be rebuilt

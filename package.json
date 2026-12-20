@@ -4,6 +4,9 @@
   "private": true,
   "description": "Beatmap editor and mod manager for Maestro Custom Songs",
   "main": "dist/main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "type": "commonjs",
   "scripts": {
     "build": "node scripts/build.mjs",

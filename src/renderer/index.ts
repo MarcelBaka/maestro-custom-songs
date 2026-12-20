@@ -58,9 +58,17 @@ window.addEventListener("beforeunload", (e) => {
   if (editor.dirty && !$("body").dataset.smoke) e.returnValue = "";
 });
 
+// close prompt → "Save": save, then close (the window is no longer dirty, so nothing blocks it)
+window.mcs.onSaveAndClose(async () => {
+  if (await editor.save(false)) void window.mcs.closeWindow();
+});
+
 void window.mcs.isSmokeTest().then((s) => {
   if (s.enabled) {
     document.body.dataset.smoke = "1";
     void runSmoke(editor, s.fixtures);
+  } else {
+    editor.startAutosave();
+    void editor.offerRecovery();
   }
 });

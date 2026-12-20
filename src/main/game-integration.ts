@@ -4,6 +4,7 @@
  * diagnostics. Installing is always an explicit user action with a confirmation, because the
  * integration is not verified in the game yet.
  */
+import * as arg from "../core/ipc-args";
 import { BrowserWindow, dialog, ipcMain, shell, app } from "electron";
 import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -171,8 +172,10 @@ export function registerGameIpc(d: Deps) {
     }),
   );
 
-  ipcMain.handle("game:setSongEnabled", (_e, id: string, enabled: boolean) =>
+  ipcMain.handle("game:setSongEnabled", (_e, idArg: unknown, enabledArg: unknown) =>
     guard(async () => {
+      const id = arg.songId(idArg);
+      const enabled = arg.bool(enabledArg, "enabled");
       const s = d.loadSettings();
       const set = new Set(s.disabledSongs ?? []);
       if (enabled) set.delete(id); else set.add(id);
@@ -181,8 +184,9 @@ export function registerGameIpc(d: Deps) {
     }),
   );
 
-  ipcMain.handle("game:setOptions", (_e, o: { autoRebuild?: boolean; orchestraMode?: Settings["orchestraMode"] }) =>
+  ipcMain.handle("game:setOptions", (_e, oArg: unknown) =>
     guard(async () => {
+      const o = arg.gameOptions(oArg); // only these two fields: the UI cannot change folders through this
       const s = d.loadSettings();
       if (o.orchestraMode && o.orchestraMode !== s.orchestraMode) markPending(o);
       else d.saveSettings({ ...s, ...o });
