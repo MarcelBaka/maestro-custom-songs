@@ -11,7 +11,19 @@ const PRODUCT = "Maestro Custom Songs";
 const root = process.cwd();
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const runtime = join(root, "node_modules", "electron", "dist");
-if (!existsSync(join(runtime, "electron.exe"))) throw new Error("Electron runtime missing — run npm install first");
+if (!existsSync(join(runtime, "electron.exe"))) {
+  // Electron 45 no longer downloads its runtime during npm install, only on first use: fetch it now with
+  // Electron's own installer (same version and checksums as package-lock.json)
+  const installer = join(root, "node_modules", "electron", "install.js");
+  if (!existsSync(installer)) throw new Error("the electron package is missing — run npm install first");
+  console.log("Electron runtime not downloaded yet — fetching it with node_modules/electron/install.js…");
+  try {
+    execFileSync(process.execPath, [installer], { stdio: "inherit", env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: "" } });
+  } catch {
+    throw new Error("could not download the Electron runtime (no internet?). Run `npx install-electron` and try again");
+  }
+  if (!existsSync(join(runtime, "electron.exe"))) throw new Error("the Electron runtime is still missing after the download — delete node_modules/electron, run npm install, then npx install-electron");
+}
 
 execFileSync(process.execPath, [join(root, "scripts", "build.mjs")], { stdio: "inherit" });
 

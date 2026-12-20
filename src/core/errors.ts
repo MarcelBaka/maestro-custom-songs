@@ -32,7 +32,9 @@ export type ManagerErrorCode =
   | "E_INSTALL_CONFLICT"
   /** The new release ships without audio and the installed audio does not match it: the user must pick a file. */
   | "E_AUDIO_REQUIRED"
-  | "E_LOCKED";
+  | "E_LOCKED"
+  /** The user cancelled a download. */
+  | "E_CANCELLED";
 
 export class CustomSongsError extends Error {
   constructor(

@@ -10,10 +10,8 @@ permissions:
 
 jobs:
   desktop:
-    name: Desktop (typecheck, tests, build)
+    name: Desktop (typecheck, tests, package, smoke)
     runs-on: windows-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,6 +22,21 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # what users run: the standalone app (also fetches the Electron runtime, which npm ci no longer does)
+      - run: npm run package
+      # the real app in Electron: audio decoding, editor, themes, sound settings, game tab, drag and drop
+      - run: npm run smoke
+        env:
+          MCS_USER_DATA: ${{ runner.temp }}\mcs-smoke
+          MCS_SMOKE_TIMEOUT_MS: "180000"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-output
+          path: |
+            out/smoke-report.json
+            out/smoke-*.png
+          if-no-files-found: ignore
 
   csharp-core:
     name: C# core (Maestro.CustomSongs.Tests)

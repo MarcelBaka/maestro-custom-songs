@@ -8,6 +8,7 @@ import type { SongIndex, SongManifest } from "../types";
 import { validateIndex, validatePackageFiles } from "../validate";
 import { safeUnzip, unsafeEntryReason } from "../zip";
 import { withSongsLock } from "./lock";
+import { fetchCapped, MAX_INDEX_BYTES, type NetOptions } from "./net";
 import { planUpdate, updateVariant, type Ownership } from "./plan";
 
 export const SONG_ID_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/;
@@ -71,6 +72,8 @@ export interface ManagerOptions {
   now?: () => number;
   /** Test hook: called after each transaction step; throwing simulates a crash at that point. */
   onStep?: (step: TxStep, txId: string) => void;
+  /** Cancellation, timeout and progress for network requests. */
+  net?: NetOptions;
 }
 
 function isLoopback(host: string): boolean {
@@ -219,14 +222,19 @@ export class ModManager {
     try {
       const headers: Record<string, string> = { accept: "application/json" };
       if (cached && meta?.etag) headers["if-none-match"] = meta.etag;
-      const res = await this.fetchFn(this.opts.indexUrl, { headers });
+      const { res, bytes } = await fetchCapped(this.fetchFn, this.opts.indexUrl, { headers }, { maxBytes: MAX_INDEX_BYTES, tooLargeCode: "E_TOO_LARGE", label: "index.json" }, this.opts.net);
       if (res.status === 304 && cached) {
         const fetchedAt = this.now();
         await writeFile(metaPath, JSON.stringify({ ...meta, fetchedAt }));
         return { index: cached, source: "cache-revalidated", fetchedAt };
       }
       if (!res.ok) throw new CustomSongsError("E_NETWORK", `index HTTP ${res.status}`);
-      const body = await res.json();
+      let body: unknown;
+      try {
+        body = JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        throw new CustomSongsError("E_VALIDATION", "index.json is not valid JSON");
+      }
       const v = validateIndex(body);
       if (!v.ok) throw new CustomSongsError("E_VALIDATION", "index.json failed validation", v.issues);
       const fetchedAt = this.now();
@@ -234,7 +242,7 @@ export class ModManager {
       await writeFile(metaPath, JSON.stringify({ url: this.opts.indexUrl, etag: res.headers.get("etag") ?? undefined, fetchedAt }));
       return { index: body as SongIndex, source: "network", fetchedAt };
     } catch (e) {
-      if (cached && meta && !(e instanceof CustomSongsError && e.code === "E_VALIDATION")) {
+      if (cached && meta && !(e instanceof CustomSongsError && (e.code === "E_VALIDATION" || e.code === "E_CANCELLED"))) {
         return { index: cached, source: "cache-offline", fetchedAt: meta.fetchedAt };
       }
       if (e instanceof CustomSongsError) throw e;
@@ -375,17 +383,10 @@ export class ModManager {
   private async download(url: string, expectedSize: number): Promise<Uint8Array> {
     assertAllowedUrl(url);
     if (expectedSize > MAX_DOWNLOAD) throw new CustomSongsError("E_TOO_LARGE", "package too large");
-    let res: Response;
-    try {
-      res = await this.fetchFn(url, { redirect: "follow" });
-    } catch (e) {
-      throw new CustomSongsError("E_NETWORK", `download failed: ${(e as Error).message}`);
-    }
+    // never hold more than the index declares: a lying or endless server is cut off at expectedSize
+    const { res, bytes } = await fetchCapped(this.fetchFn, url, { redirect: "follow" }, { maxBytes: expectedSize, tooLargeCode: "E_HASH_MISMATCH", label: "package" }, this.opts.net);
     if (res.url) assertAllowedUrl(res.url); // redirect target must also be allowed
     if (!res.ok) throw new CustomSongsError("E_NETWORK", `download HTTP ${res.status}`);
-    const len = Number(res.headers.get("content-length") ?? "0");
-    if (len && len !== expectedSize) throw new CustomSongsError("E_HASH_MISMATCH", `size ${len} differs from index (${expectedSize})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length !== expectedSize) throw new CustomSongsError("E_HASH_MISMATCH", `size ${bytes.length} differs from index (${expectedSize})`);
     return bytes;
   }
