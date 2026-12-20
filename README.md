@@ -88,3 +88,7 @@ Test against a real game install: set `MAESTRO_INSTALL_DIR` and run `npm run tes
 ## GitHub index
 
 The manager reads `index.json` (schema `schemas/index.schema.json`) from the address set on the "Mod Manager" tab or in `MCS_INDEX_URL`. Packages are release assets (`<id>-<version>.zip` and `-noaudio.zip`) with their SHA-256 and size in the index. To share your own songs, export them as ZIPs, upload them to one place (for example the assets of a GitHub release) and use **Share your songs** on the Mod Manager tab: it validates the ZIPs and writes an `index.json` with their URLs, SHA-256 and sizes, which you publish next to them. Uploading itself is not part of the app.
+
+## License
+
+[MIT](LICENSE). Maestro and its songs, charts, music and other assets belong to their makers. They are not part of this project and are not covered by this license: the app reads them only from your own installed game and never packages or shares them.
