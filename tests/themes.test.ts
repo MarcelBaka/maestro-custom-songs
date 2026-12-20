@@ -26,6 +26,6 @@ describe("themes", () => {
     expect(contrast(t.muted, t.panel)).toBeGreaterThanOrEqual(3);
     expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(3);
     for (const lane of t.lanes) expect(contrast(t.canvas.noteText, lane)).toBeGreaterThanOrEqual(2.4);
-    expect(new Set(t.lanes).size).toBe(4);
+    expect(new Set(t.lanes).size).toBe(6);
   });
 });

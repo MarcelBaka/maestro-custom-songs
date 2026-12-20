@@ -96,7 +96,7 @@ file("beatmap-valid-no-duration", "beatmap", beatmap, true);
 file("beatmap-empty-notes", "beatmap", { ...clone(beatmap), notes: [] }, true, [], { audioDurationMs: 2000 });
 file("beatmap-bad-snap", "beatmap", { ...clone(beatmap), timing: { bpm: 120, offsetMs: 0, snap: 5 } }, false, ["E_SCHEMA"]);
 file("beatmap-bpm-too-low", "beatmap", { ...clone(beatmap), timing: { bpm: 5, offsetMs: 0, snap: 4 } }, false, ["E_SCHEMA"]);
-file("beatmap-lane-out-of-range", "beatmap", { ...clone(beatmap), notes: [{ t: 0, lane: 4, type: "tap" }] }, false, ["E_SCHEMA"]);
+file("beatmap-lane-out-of-range", "beatmap", { ...clone(beatmap), notes: [{ t: 0, lane: 6, type: "tap" }] }, false, ["E_SCHEMA"]);
 file("beatmap-negative-t", "beatmap", { ...clone(beatmap), notes: [{ t: -1, lane: 0, type: "tap" }] }, false, ["E_SCHEMA"]);
 file("beatmap-fractional-t", "beatmap", { ...clone(beatmap), notes: [{ t: 1.5, lane: 0, type: "tap" }] }, false, ["E_SCHEMA"]);
 file("beatmap-bad-type", "beatmap", { ...clone(beatmap), notes: [{ t: 0, lane: 0, type: "slide" }] }, false, ["E_SCHEMA"]);
@@ -136,6 +136,33 @@ file(
   ["E_HOLD_DURATION", "E_NOTE_PAST_END", "E_NOTES_UNSORTED"],
   { audioDurationMs: 2000 },
 );
+
+// --- optional game elements (accents, low, diagonals, sides, dynamics)
+file(
+  "beatmap-game-elements-valid",
+  "beatmap",
+  {
+    ...clone(beatmap),
+    notes: [
+      { t: 100, lane: 3, type: "tap", accent: 2 },
+      { t: 500, lane: 4, type: "tap" },
+      { t: 500, lane: 5, type: "tap" },
+      { t: 900, lane: 0, type: "tap", low: true },
+    ],
+    sides: [{ t: 0, side: 90 }, { t: 800, side: 40 }],
+    dynamics: [{ t: 200, endT: 700, kind: "sustain" }, { t: 700, endT: 700, kind: "cut", side: 90 }, { t: 1000, endT: 1500, kind: "contain", side: 140 }],
+  },
+  true,
+  [],
+  { audioDurationMs: 2000 },
+);
+file("beatmap-bad-accent", "beatmap", { ...clone(beatmap), notes: [{ t: 0, lane: 0, type: "tap", accent: 4 }] }, false, ["E_SCHEMA"]);
+file("beatmap-accent-and-low", "beatmap", { ...clone(beatmap), notes: [{ t: 0, lane: 0, type: "tap", accent: 2, low: true }] }, false, ["E_SCHEMA"]);
+file("beatmap-bad-side", "beatmap", { ...clone(beatmap), sides: [{ t: 0, side: 100 }] }, false, ["E_SCHEMA"]);
+file("beatmap-bad-dynamics-kind", "beatmap", { ...clone(beatmap), dynamics: [{ t: 0, endT: 10, kind: "fermata" }] }, false, ["E_SCHEMA"]);
+file("beatmap-sides-unsorted", "beatmap", { ...clone(beatmap), sides: [{ t: 500, side: 90 }, { t: 500, side: 40 }] }, false, ["E_NOTES_UNSORTED"]);
+file("beatmap-dynamics-backwards", "beatmap", { ...clone(beatmap), dynamics: [{ t: 500, endT: 400, kind: "sustain" }] }, false, ["E_HOLD_DURATION"]);
+file("beatmap-dynamics-past-end", "beatmap", { ...clone(beatmap), dynamics: [{ t: 1500, endT: 2500, kind: "contain" }] }, false, ["E_NOTE_PAST_END"], { audioDurationMs: 2000 });
 
 // --- index.json
 file("index-valid", "index", index, true);

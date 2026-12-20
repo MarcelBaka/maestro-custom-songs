@@ -13,7 +13,7 @@ Tools for creating, distributing and playing custom songs for the game Maestro:
 3. **Reference runtime** (C#, Unity): a **test environment**, not part of the game. It reads `CustomSongs/` and plays a map against the DSP clock, so packages can be checked independently of the game.
 4. **Game integration**: a separate milestone (§7). The examined Maestro build (Steam 27226664) runs on **Unreal Engine 4.27**, so the integration needs an Unreal adapter; until then `NullGameAdapter` applies.
 
-The contracts (§2) are engine-independent: `.mcsproj` projects and packages based on `song.json`, `*.beatmap.json` and `index.json` (`formatVersion: 1`) stay valid unchanged, including after the Unreal adapter was added.
+The contracts (§2) are engine-independent: `.mcsproj` projects and packages based on `song.json`, `*.beatmap.json` and `index.json` (`formatVersion: 1`) stay valid unchanged, including after the Unreal adapter was added. On 2026-12-20 the user approved one **backward-compatible extension** of the beatmap: optional fields for the game's own elements (§2.1); every earlier file is still valid and a beatmap that does not use them is written exactly as before **[decision, user]**.
 
 ## 2. Data contracts
 
@@ -22,7 +22,7 @@ Three JSON Schemas (draft 2020-12) in `schemas/`. They are the single source of 
 | Schema | File in the package / source | Description |
 |---|---|---|
 | `song.schema.json` | `song.json` at the ZIP root | song manifest |
-| `beatmap.schema.json` | `<difficulty>.beatmap.json` | timing and notes for one difficulty |
+| `beatmap.schema.json` | `<difficulty>.beatmap.json` | timing and notes for one difficulty; optional game elements (§2.1) |
 | `index.schema.json` | `index.json` in the GitHub repository | catalog of downloadable songs |
 
 Semantic rules (outside the schema), shared by TS and C#:
@@ -32,6 +32,20 @@ Semantic rules (outside the schema), shared by TS and C#:
 - `S3` `t + (durationMs ?? 0) <= audio.durationMs`; a note past the end of the song blocks export and install;
 - `S4` every file named in the manifest (`difficulties[].file`) exists in the package; difficulty ids are unique;
 - `S5` if the audio file is in the package, its SHA-256 equals `audio.sha256`.
+
+### 2.1 Optional game elements (beatmap, added 2026-12-20)
+
+What Maestro's own charts contain besides plain gestures (`docs/GAME_NOTE_TYPES.md`, read from all 184 VR scores):
+
+| Field | Values | Meaning | In the game |
+|---|---|---|---|
+| `notes[].lane` 4, 5 | DownLeft, DownRight | diagonal gestures | `EScoreToken` 4, 5 |
+| `notes[].accent` | 2 or 3 | both hands (the yellow notes): the direction counts 2–3 times | `TokenType` Accent, tokens repeated (Down+Down) |
+| `notes[].low` | `true` | hand held low; alone on its beat | `TokenType` Low |
+| `sides[]` `{t, side}` | side 40, 65, 90 (centre), 115, 140, 165 | which side of the orchestra plays from `t` | `ScoreInstruments` `Score_400_<side>` (flat screen: 75/105/135) |
+| `dynamics[]` `{t, endT, kind, side?}` | sustain, cut, contain, crescendo, decrescendo | hold, release, hold low, louder, quieter, on the side playing at `t` unless `side` is given | `ScoreDynamics` |
+
+Rules: `accent` and `low` never on the same note; side changes strictly increasing in `t`; dynamics sorted by `t`, `endT ≥ t`; both within the audio (codes `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_HOLD_DURATION`, `E_NOTE_PAST_END`, the same as for notes). TypeScript and C# validators share the contract cases. Side 40 is the conductor's far left and 165 the far right — from the game's own data (left-choir cues come with 65/90, right-choir cues with 140/165; first violins average 77, cellos and basses 117–136); the editor names them so. How the game shows each kind must still be seen in a headset.
 
 Shared test data: `fixtures/contracts/cases.json` (a list of cases: file, schema, expected result, error code). The TS and C# tests walk the same list and must give identical verdicts.
 
@@ -49,7 +63,10 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Import OGG, MP3, WAV; decoding and playback through the Web Audio API (play, pause, stop, seek).
 - `.mcsproj` project (JSON): save and reopen without losing data; the audio path is relative to the project when possible.
 - Canvas waveform with a beat grid, notes and a position marker.
-- BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 divisions per beat), 4 lanes (lane 0–3) **[decision]**.
+- BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 divisions per beat), 4 lanes (lane 0–3) plus the two diagonals (lane 4–5, keys Z/X) **[decision]**.
+- Distribution: a per-user NSIS installer with the app icon (electron-builder); the installed app checks the GitHub releases at start and on request and installs an update only when the user clicks Download and Restart; every way of running the app shares `%APPDATA%\maestro-custom-songs` **[decision]**.
+- Maestro's own songs: **Maestro songs…** lists every song of the installed game (base game, DLCs, events; titles from the game's string tables) and opens one with all four difficulties, its sides and holds and its music, read-only from the paks. It is a **study copy**: the project is tagged `maestro-original`, the music stays in memory (no file, never saved), and the exporter refuses to package it, because the charts and music belong to the game's makers **[decision]**. Instrument cues are counted, not shown; the game's uneven tempo becomes the median beat (note times stay exact).
+- Game elements (§2.1): select notes and press **2**/**3** (both hands, ×2/×3), **L** (low) or **N** (normal); the **Orchestra** panel sets which side plays from the playhead and adds holds (sustain), releases (cut), holds low (contain), louder/quieter spans. The timeline shows them in an Orchestra row and the game preview shows the current hold; the Maestro checks count accents as 2–3 gestures, refuse a low gesture that shares its beat, and only warn about a lone diagonal or mixed directions (the game's charts never use them).
 - Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
 - Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`; clicks fade in over 2 ms and pass a 400 Hz high-pass (no low thump), and a limiter keeps music plus clicks from clipping.
 - Looks: a "Look" picker in the header switches between seven themes matching the Figma design sets (A Studio — default, B Concert Hall, C Daylight, D Neon Stage, E Sheet Music, F Terminal, G Pastel). A theme changes colours, fonts and corner radius of the page and the timeline/preview canvases, is remembered by the app, and never touches projects or packages **[decision]**.
@@ -59,7 +76,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
 - Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit; can fill Easy, Normal and Hard at once. A starting point for manual editing, not a finished map **[decision]**.
 - Maestro checks while mapping: hold notes and more than three notes at once (which the pak build refuses) are marked on the timeline and listed under Validation; gestures less than 100 ms apart are a warning only. They do not block the ZIP export, which stays game-independent **[decision]**.
-- Selection: Shift+drag box, Ctrl+A; move by dragging (snapped, refused past the song), copy/paste at the playhead, delete, mirror lanes (Up↔Down, Left↔Right) — each one undoable edit **[decision]**.
+- Selection: Shift+drag box, Ctrl+A; move by dragging (snapped, refused past the song), copy/paste at the playhead, delete, mirror lanes (Up↔Down, Left↔Right, DownLeft↔DownRight) — each one undoable edit **[decision]**.
 - Tap tempo (button or T): median of the tap intervals; taps while the song plays also set the grid offset **[decision]**.
 - Game-style preview: gestures fall towards a hit line and the arrow keys are judged (perfect ±50 ms, good ±120 ms); an approximation for checking playability, not the real Maestro view **[decision]**.
 - Cover image (PNG/JPEG) chosen in the editor, packed as `cover.png`/`cover.jpg` (`song.json` `cover`); the `.mcsproj` gains an optional `cover` field — older projects open unchanged **[decision]**.

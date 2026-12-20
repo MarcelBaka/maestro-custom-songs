@@ -63,7 +63,7 @@ describe("cover textures", () => {
   });
 });
 
-function zipSong(dir: string, id: string, opts: { cover?: Buffer; format?: "wav" | "ogg" | "mp3" } = {}) {
+function zipSong(dir: string, id: string, opts: { cover?: Buffer; format?: "wav" | "ogg" | "mp3"; difficulty?: Partial<import("../../src/core/project").ProjectDifficulty> } = {}) {
   const wav = makeSineWav({ durationMs: 4000, sampleRate: 22050, clickBpm: 120 });
   const format = opts.format ?? "wav";
   let audio: Uint8Array = wav;
@@ -76,7 +76,7 @@ function zipSong(dir: string, id: string, opts: { cover?: Buffer; format?: "wav"
   const p = newProject();
   p.meta = { id, title: `Song ${id}`, artist: "Gen", mapper: "M", version: "1.0.0" };
   p.audio = { path: `audio.${format}`, durationMs: 4000, sha256: sha256Hex(audio) };
-  p.difficulties = [{ id: "easy", name: "Easy", level: 1, notes: [{ t: 1000, lane: 0, type: "tap" }, { t: 2000, lane: 3, type: "tap" }] }];
+  p.difficulties = [{ id: "easy", name: "Easy", level: 1, notes: [{ t: 1000, lane: 0, type: "tap" }, { t: 2000, lane: 3, type: "tap" }], ...opts.difficulty }];
   let zip = exportPackage(p, audio, { includeAudio: true }).zip;
   if (opts.cover) {
     // add a cover the way a package author would: song.json "cover" + the image file
@@ -135,6 +135,37 @@ describe.skipIf(!install || !existsSync(install ?? "") || !hasFfmpeg)("generator
       expect(validatePak(r.pakPath, new GameAssets(pakDir), profile, r.catalog.added).errors).toEqual([]);
     });
   }
+  it("writes accents, low gestures, diagonals, sides and dynamics into both scores", () => {
+    const d = tempDir("mcs-game-el-");
+    const pakDir = resolveLayout(install!).pakDir;
+    const difficulty = {
+      notes: [
+        { t: 1000, lane: 0, type: "tap" as const, accent: 2 as const },
+        { t: 1500, lane: 4, type: "tap" as const },
+        { t: 1500, lane: 5, type: "tap" as const },
+        { t: 2000, lane: 3, type: "tap" as const, low: true as const },
+      ],
+      sides: [{ t: 0, side: 90 as const }, { t: 1500, side: 40 as const }],
+      dynamics: [{ t: 2000, endT: 3000, kind: "sustain" as const }, { t: 3000, endT: 3000, kind: "cut" as const }, { t: 3000, endT: 3800, kind: "contain" as const, side: 140 as const }],
+    };
+    const r = buildCustomSongsPak({ pakDir, songSources: [zipSong(d, "game_elements", { difficulty })], profile, outDir: d });
+    expect(validatePak(r.pakPath, new GameAssets(pakDir), profile, r.catalog.added).errors).toEqual([]);
+    const idx = readPakIndex(r.pakPath);
+    const read = (re: RegExp) => {
+      const e = idx.entries.find((x) => re.test(x.path))!;
+      const m = parsePackage(readPakFile(idx, e), readPakFile(idx, idx.entries.find((x) => x.path === e.path.replace(".uasset", ".uexp"))!));
+      return (m.exports[0]!.data as { properties: Array<{ name: string; value: any }> }).properties;
+    };
+    const plain = (ps: Array<{ name: string; value: any }>, n: string) => ps.find((x) => x.name === n)!.value.items.map((it: any) => Object.fromEntries(it.fields.map((f: any) => [f.name, f.value.items ? f.value.items.map((x: any) => x.value) : f.value.value])));
+    const vr = read(/Score_MCS_game_elements_Easy\.uasset$/), flat = read(/Score_MCS_game_elements_Flat_Easy\.uasset$/);
+    expect(plain(vr, "ScoreBeats").map((b: any) => [b.Tokens, b.TokenType])).toEqual([[[1, 1], 2], [[4, 5], 2], [[0], 1]]);
+    expect(plain(vr, "ScoreInstruments").map((x: any) => x.Instrument)).toEqual(["Score_400_90", "Score_400_40"]);
+    expect(plain(flat, "ScoreInstruments").map((x: any) => x.Instrument)).toEqual(["Score_Flat_105", "Score_Flat_75"]);
+    const dyn = plain(vr, "ScoreDynamics");
+    expect(dyn.map((x: any) => [x.DynamicsType, x.Instrument])).toEqual([["EDynamicsType::Sustain", "Score_400_40"], ["EDynamicsType::Cut", "Score_400_40"], ["EDynamicsType::Contain", "Score_400_140"]]);
+    expect(dyn.every((x: any) => x.BeatIndexEnd >= x.BeatIndexBegin && x.MusicianIds.length === 0)).toBe(true);
+    expect(plain(flat, "ScoreDynamics").map((x: any) => x.Instrument)).toEqual(["Score_Flat_75", "Score_Flat_75", "Score_Flat_135"]);
+  });
   it("uses the package's own cover image", () => {
     const d = tempDir("mcs-cov-");
     const png = join(d, "c.png");

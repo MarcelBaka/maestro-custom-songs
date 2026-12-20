@@ -1,6 +1,7 @@
 import type { PlayAlong } from "../core/play-along";
-import type { Note } from "../core/types";
-import { CANVAS_H, LANES, ROW_ORDER, theme } from "./waveform";
+import type { Dynamics, Note } from "../core/types";
+import { SIDE_NAMES } from "../core/types";
+import { CANVAS_H, DYNAMICS_LOOK, LANES, ROW_ORDER, theme } from "./waveform";
 
 /** How long a gesture is visible before it reaches the hit line. */
 export const LEAD_MS = 1600;
@@ -11,7 +12,7 @@ export interface Flash { lane: number; text: string; color: string; at: number }
  * Game-style preview: gestures fall towards a hit line, one column per gesture (Up, Left, Right, Down).
  * An approximation to feel the map's rhythm and density — not the real Maestro presentation.
  */
-export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; positionMs: number; play: PlayAlong | null; flashes: Flash[]; now: number }): void {
+export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; positionMs: number; play: PlayAlong | null; flashes: Flash[]; now: number; dynamics?: Dynamics[] }): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = CANVAS_H;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -27,7 +28,7 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
   g.fillStyle = bg;
   g.fillRect(0, 0, w, h);
 
-  const colW = 96, total = colW * 4, left = Math.max(220, (w - total) / 2);
+  const colW = 84, total = colW * ROW_ORDER.length, left = Math.max(220, (w - total) / 2);
   const hitY = h - 64, topY = 12;
   const colX = (lane: number) => left + ROW_ORDER.indexOf(lane) * colW + colW / 2;
   // columns
@@ -55,7 +56,9 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     g.fillStyle = LANES[lane]!.color;
     g.font = `bold 16px ${theme.font}`;
     g.textAlign = "center";
-    g.fillText(`${LANES[lane]!.arrow} ${LANES[lane]!.name}`, cx, h - 18);
+    const short: Record<number, string> = { 4: "Down-L", 5: "Down-R" };
+    g.font = `bold ${lane >= 4 ? 13 : 16}px ${theme.font}`;
+    g.fillText(`${LANES[lane]!.arrow} ${short[lane] ?? LANES[lane]!.name}`, cx, h - 18);
   }
   // falling gestures
   s.notes.forEach((n, i) => {
@@ -66,14 +69,28 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     const y = hitY - (dt / LEAD_MS) * (hitY - topY);
     const cx = colX(n.lane);
     g.globalAlpha = j === "miss" ? 0.3 : 1;
+    const half = n.low ? 14 : 20;
+    if (n.accent) {
+      g.strokeStyle = "#f5c518";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.roundRect(cx - 24, y - 24, 48, 48, Math.min(24, theme.canvas.noteRadius + 4));
+      g.stroke();
+      g.lineWidth = 1;
+    }
     g.fillStyle = LANES[n.lane]!.color;
     g.beginPath();
-    g.roundRect(cx - 20, y - 20, 40, 40, Math.min(20, theme.canvas.noteRadius + 2));
+    g.roundRect(cx - half, y - half, half * 2, half * 2, Math.min(half, theme.canvas.noteRadius + 2));
     g.fill();
     if (n.type === "hold") { g.strokeStyle = theme.bad; g.lineWidth = 3; g.stroke(); g.lineWidth = 1; }
     g.fillStyle = theme.canvas.noteText;
     g.font = `bold 22px ${theme.font}`;
     g.fillText(LANES[n.lane]!.arrow, cx, y + 8);
+    if (n.accent) {
+      g.fillStyle = "#f5c518";
+      g.font = `bold 13px ${theme.font}`;
+      g.fillText(`×${n.accent}`, cx + 30, y + 5);
+    }
     g.globalAlpha = 1;
   });
   // judgement flashes
@@ -93,6 +110,18 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     g.fillText(f.text, cx, hitY - 40 - age / 20);
     g.globalAlpha = 1;
   }
+  // orchestra: the hold (or release, …) happening now
+  const now = (s.dynamics ?? []).filter((d) => d.t <= s.positionMs && s.positionMs <= Math.max(d.endT, d.t + 400));
+  now.forEach((d, i) => {
+    const look = DYNAMICS_LOOK[d.kind];
+    g.fillStyle = look.color();
+    g.beginPath();
+    g.roundRect(left + total / 2 - 110, 14 + i * 30, 220, 26, 8);
+    g.fill();
+    g.fillStyle = "#ffffff";
+    g.font = `bold 14px ${theme.font}`;
+    g.fillText(`${look.label}${d.side ? ` · ${SIDE_NAMES[d.side]}` : ""}`, left + total / 2, 32 + i * 30);
+  });
   g.textAlign = "left";
   // score panel
   g.fillStyle = theme.text;
@@ -120,5 +149,5 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
   });
   g.fillStyle = theme.muted;
   g.font = `12px ${theme.font}`;
-  g.fillText("Arrow keys: conduct · Space: play/pause · Esc: back", 20, h - 18);
+  g.fillText("Arrow keys, Z, X: conduct · Space: play/pause · Esc: back", 20, h - 18);
 }

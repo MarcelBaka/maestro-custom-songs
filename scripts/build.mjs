@@ -11,4 +11,5 @@ await Promise.all([
 ]);
 cpSync("src/renderer/index.html", "dist/index.html");
 cpSync("src/renderer/styles.css", "dist/styles.css");
+cpSync("build/icon.png", "dist/icon.png"); // window and taskbar icon
 console.log("built dist/");

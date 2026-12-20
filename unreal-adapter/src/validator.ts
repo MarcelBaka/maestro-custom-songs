@@ -111,6 +111,26 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
         if (tok?.kind !== "array" || !tok.items.length || tok.items.length > profile.maxTokensPerBeat) errors.push(`${pkg}: ScoreBeat ${index} has ${tok?.kind === "array" ? tok.items.length : "no"} tokens`);
         else for (const t of tok.items) if (t.kind !== "byte" || !tokenSet.has(t.value)) errors.push(`${pkg}: token ${JSON.stringify(t)} not in profile`);
       }
+      // optional game elements: spans inside the beat grid, known dynamics, section names of this build
+      const sec = new RegExp(`^(${profile.vrSectionPrefix}(${Object.keys(profile.flatSide).join("|")})|${profile.flatSectionPrefix}(${[...new Set(Object.values(profile.flatSide))].join("|")}))$`);
+      const dynNames = new Set(Object.values(profile.dynamicsEnum));
+      const sd = prop(d.properties, "ScoreDynamics");
+      if (sd?.kind === "array") for (const it of sd.items) {
+        if (it.kind !== "struct") continue;
+        const ty = prop(it.fields, "DynamicsType"), ins = prop(it.fields, "Instrument"), b0 = prop(it.fields, "BeatIndexBegin"), b1 = prop(it.fields, "BeatIndexEnd");
+        const begin = b0?.kind === "int" ? b0.value : -1, end = b1?.kind === "int" ? b1.value : -1;
+        if (ty?.kind !== "enum" || !dynNames.has(ty.value)) errors.push(`${pkg}: unknown dynamics ${JSON.stringify(ty)}`);
+        if (ins?.kind !== "name" || !sec.test(ins.value)) errors.push(`${pkg}: dynamics on unknown section ${JSON.stringify(ins)}`);
+        if (begin < 0 || end < begin || end >= b.length) errors.push(`${pkg}: dynamics span ${begin}–${end} outside [0, ${b.length})`);
+      }
+      const si = prop(d.properties, "ScoreInstruments");
+      if (si?.kind === "array") for (const it of si.items) {
+        if (it.kind !== "struct") continue;
+        const ins = prop(it.fields, "Instrument"), b0 = prop(it.fields, "BeatIndexBegin");
+        const begin = b0?.kind === "int" ? b0.value : -1;
+        if (ins?.kind !== "name" || !sec.test(ins.value)) errors.push(`${pkg}: unknown section ${JSON.stringify(ins)}`);
+        if (begin < 0 || begin >= b.length) errors.push(`${pkg}: section change at beat ${begin} outside [0, ${b.length})`);
+      }
       if (hs?.kind !== "str" || !/^[0-9a-f]{32}$/.test(hs.value)) errors.push(`${pkg}: HashSignature missing`);
     }
     if (cls === "MaestroMapAsset") {

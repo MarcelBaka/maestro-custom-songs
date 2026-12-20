@@ -1,18 +1,19 @@
 import { analyzeOnsets, autoMap, estimateTempo, mixToMono, type Density } from "../core/automap";
-import { addNote, copyNotes, deleteNotes, mirrorNotes, noteKey, notesInBox, pasteNotes, removeNoteNear, shiftNotes } from "../core/editing";
+import { addNote, copyNotes, deleteNotes, mirrorNotes, noteKey, notesInBox, pasteNotes, removeNoteNear, shiftNotes, styleNotes, type NoteStyle } from "../core/editing";
+import { sortDynamics, sortSides } from "../core/beatmap-io";
 import { blocksGame, maestroIssues, type PlayIssue, type PlayIssueKind } from "../core/maestro-check";
 import { PlayAlong } from "../core/play-along";
 import { DEFAULT_SOUND, formatSound, sanitizeSound, type SoundSettings } from "../core/sound-settings";
 import { TAP_RESET_MS, tapTempo } from "../core/tap-tempo";
 import type { ValidationIssue } from "../core/errors";
 import { newProject, snapLengthMs, snapMs, sortNotes, type ProjectFile } from "../core/project";
-import { ALLOWED_SNAPS, type Note, type Timing } from "../core/types";
+import { ALLOWED_SNAPS, SIDE_NAMES, type Dynamics, type DynamicsKind, type Note, type Side, type SideChange, type Timing } from "../core/types";
 import type { AudioFilePayload, DroppedResult, OpenedProject, Result } from "../shared/api";
 import { AudioEngine } from "./audioEngine";
 import { History } from "./history";
-import { $, el, toast } from "./ui";
+import { $, button, el, toast } from "./ui";
 import { drawPreview, type Flash } from "./preview";
-import { computePeaks, draw, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, theme, xToMs, type View } from "./waveform";
+import { computePeaks, draw, DYNAMICS_LOOK, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, theme, xToMs, type View } from "./waveform";
 
 export class Editor {
   project: ProjectFile = newProject();
@@ -115,10 +116,10 @@ export class Editor {
   async loadAudio(a: AudioFilePayload, keepNotes = true): Promise<void> {
     const buf = await this.engine.load(a.bytes);
     this.peaks = computePeaks(buf);
-    this.audioPath = a.path;
+    this.audioPath = a.path || null; // no path: audio held only in memory (a game song), never exported
     const durationMs = Math.floor(buf.duration * 1000);
     const set = (p: ProjectFile) => {
-      p.audio = { path: a.path, durationMs, sha256: p.audio?.sha256 ?? "" };
+      p.audio = { path: a.path || p.audio?.path || "audio", durationMs, sha256: p.audio?.sha256 ?? "" };
     };
     if (keepNotes) this.edit(set);
     else set(this.project);
@@ -168,6 +169,11 @@ export class Editor {
       if (!r.ok) return toast(openError(r), "error");
       if (r.value) await this.applyOpened(r.value);
     };
+    $("#btn-game-songs").onclick = () => void this.openGameSongs();
+    $("#game-songs-cancel").onclick = () => $<HTMLDialogElement>("#game-songs").close();
+    $("#game-songs-open").onclick = () => void this.openGameSong($<HTMLSelectElement>("#game-songs-list").value);
+    $("#game-songs-list").ondblclick = () => void this.openGameSong($<HTMLSelectElement>("#game-songs-list").value);
+    $("#game-songs-filter").oninput = () => this.renderGameSongs();
     $("#btn-save").onclick = () => void this.save(false);
     $("#btn-saveas").onclick = () => void this.save(true);
     $("#btn-play").onclick = () => this.togglePlay();
@@ -185,6 +191,16 @@ export class Editor {
     $("#btn-tap").onclick = () => this.tap();
     $("#btn-preview").onclick = () => this.togglePreview();
     $("#sel-mirror").onclick = () => this.mirrorSelection();
+    $("#sel-accent2").onclick = () => this.styleSelection("accent2");
+    $("#sel-accent3").onclick = () => this.styleSelection("accent3");
+    $("#sel-low").onclick = () => this.styleSelection("low");
+    $("#sel-normal").onclick = () => this.styleSelection("normal");
+    $("#btn-set-side").onclick = () => this.setSideAtPlayhead(Number($<HTMLSelectElement>("#orc-side").value) as Side);
+    $("#btn-add-dyn").onclick = () => {
+      const on = $<HTMLSelectElement>("#orc-on").value;
+      this.addDynamicsAtPlayhead($<HTMLSelectElement>("#orc-kind").value as DynamicsKind, Number($<HTMLInputElement>("#orc-beats").value) || 0, on ? (Number(on) as Side) : undefined);
+    };
+    $("#orc-kind").onchange = () => { if ($<HTMLSelectElement>("#orc-kind").value === "cut") $<HTMLInputElement>("#orc-beats").value = "0"; };
     $("#sel-copy").onclick = () => this.copySelection();
     $("#sel-delete").onclick = () => this.deleteSelection();
     $("#sel-clear").onclick = () => { this.selection.clear(); this.syncForm(); };
@@ -306,6 +322,57 @@ export class Editor {
     this.autosaved = this.project;
     toast(`Saved ${r.value.path}`);
     return true;
+  }
+
+  // ------------------------------------------------------------ Maestro's own songs (study copies)
+
+  private gameSongs: Array<{ track: string; title: string; composer: string; collection: string }> | null = null;
+
+  async openGameSongs(): Promise<void> {
+    const dlg = $<HTMLDialogElement>("#game-songs");
+    if (!dlg.open) dlg.showModal();
+    if (!this.gameSongs) {
+      $("#game-songs-state").textContent = "Reading the game's songs…";
+      const r = await window.mcs.gameListOriginalSongs();
+      if (!r.ok) {
+        $("#game-songs-state").textContent = r.error;
+        return;
+      }
+      this.gameSongs = r.value;
+    }
+    $("#game-songs-state").textContent = `${this.gameSongs.length} songs in your Maestro`;
+    this.renderGameSongs();
+  }
+
+  private renderGameSongs(): void {
+    const q = $<HTMLInputElement>("#game-songs-filter").value.trim().toLowerCase();
+    const list = (this.gameSongs ?? []).filter((x) => !q || `${x.title} ${x.composer} ${x.collection}`.toLowerCase().includes(q));
+    $("#game-songs-list").replaceChildren(...list.map((x) => {
+      const o = el("option", { value: x.track }, `${x.title} — ${x.composer || "?"}${x.collection === "Base game" ? "" : `  [${x.collection}]`}`);
+      return o;
+    }));
+    const sel = $<HTMLSelectElement>("#game-songs-list");
+    if (list.length && !sel.value) sel.selectedIndex = 0;
+  }
+
+  async openGameSong(track: string): Promise<void> {
+    if (!track) return;
+    if (this.dirty && !confirm("Discard unsaved changes?")) return;
+    $("#game-songs-state").textContent = "Opening…";
+    const r = await window.mcs.gameOpenOriginalSong(track);
+    if (!r.ok) {
+      $("#game-songs-state").textContent = r.error;
+      return;
+    }
+    $<HTMLDialogElement>("#game-songs").close();
+    await this.applyOpened(r.value);
+    // show the hardest chart first: it has the most of everything
+    const expert = this.project.difficulties.findIndex((d) => d.id === "expert");
+    if (expert >= 0) {
+      this.diffIndex = expert;
+      this.syncForm();
+      this.scheduleValidation();
+    }
   }
 
   // ------------------------------------------------------------ autosave (crash recovery)
@@ -445,6 +512,7 @@ export class Editor {
   // ------------------------------------------------------------ form sync
 
   syncForm(): void {
+    this.renderOrchestra();
     const p = this.project;
     const set = (id: string, v: string | number) => {
       const i = $<HTMLInputElement>(id);
@@ -554,10 +622,12 @@ export class Editor {
       const pos = this.engine.positionMs();
       for (const i of this.play?.update(pos) ?? []) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: theme.bad, at: performance.now() });
       this.flashes = this.flashes.filter((f) => performance.now() - f.at < 500);
-      drawPreview(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), positionMs: pos, play: this.play, flashes: this.flashes, now: performance.now() });
+      drawPreview(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), positionMs: pos, play: this.play, flashes: this.flashes, now: performance.now(), dynamics: this.dynamics });
       return;
     }
     draw(this.canvas, {
+      sides: this.sides,
+      dynamics: this.dynamics,
       view: this.view,
       peaks: this.peaks,
       durationMs: this.durationMs,
@@ -579,7 +649,7 @@ export class Editor {
     if (this.checks?.notes !== this.notes) {
       const issues = maestroIssues(this.notes);
       const flags = new Map<string, PlayIssueKind>();
-      for (const i of issues) if (!flags.has(`${i.t}:${i.lane}`) || i.kind !== "dense") flags.set(`${i.t}:${i.lane}`, i.kind);
+      for (const i of issues) if (!flags.has(`${i.t}:${i.lane}`) || blocksGame(i)) flags.set(`${i.t}:${i.lane}`, i.kind);
       this.checks = { notes: this.notes, issues, flags };
     }
     return this.checks;
@@ -587,10 +657,11 @@ export class Editor {
 
   private renderMaestroChecks(): void {
     const { issues, flags } = this.maestroChecks();
-    const blocking = [...flags.values()].filter((k) => k !== "dense").length;
-    const dense = [...flags.values()].filter((k) => k === "dense").length;
+    const blocking = [...flags.values()].filter((k) => k !== "dense" && k !== "style").length;
+    const dense = [...flags.values()].filter((k) => k === "dense" || k === "style").length;
     const w = $("#maestro-warnings");
-    w.textContent = blocking ? `⚠ ${blocking} note${blocking === 1 ? "" : "s"} Maestro can't play` + (dense ? ` · ${dense} very dense` : "") : dense ? `⚠ ${dense} very dense note${dense === 1 ? "" : "s"}` : "";
+    const warn = `${dense} warning${dense === 1 ? "" : "s"} (very dense or unusual)`;
+    w.textContent = blocking ? `⚠ ${blocking} note${blocking === 1 ? "" : "s"} Maestro can't play` + (dense ? ` · ${warn}` : "") : dense ? `⚠ ${warn}` : "";
     w.className = `maestro-warnings${blocking ? "" : " dense"}`;
     const seen = new Set<string>();
     const rows = issues.filter((i) => { const k = `${i.kind}:${i.t}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
@@ -612,6 +683,74 @@ export class Editor {
     this.selection.clear();
     for (const n of this.notes) this.selection.add(noteKey(n));
     this.syncForm();
+  }
+
+  styleSelection(style: NoteStyle): void {
+    if (!this.selection.size) return toast("Select notes first (Shift+drag)", "warn");
+    this.setNotes(styleNotes(this.notes, this.selection, style), new Set(this.selection));
+  }
+
+  // ------------------------------------------------------------ orchestra row (sides, holds)
+
+  get sides(): SideChange[] {
+    return this.project.difficulties[this.diffIndex]?.sides ?? [];
+  }
+
+  get dynamics(): Dynamics[] {
+    return this.project.difficulties[this.diffIndex]?.dynamics ?? [];
+  }
+
+  /** From the snapped playhead on, this side plays (replaces a change at the same time). */
+  setSideAtPlayhead(side: Side): void {
+    const t = Math.min(snapMs(this.project.timing, this.engine.positionMs()), Math.floor(this.durationMs));
+    const next = sortSides([...this.sides.filter((s) => s.t !== t), { t, side }]);
+    this.edit((p) => (p.difficulties[this.diffIndex]!.sides = next));
+    toast(`From ${fmt(t)} the ${SIDE_NAMES[side]} side plays`);
+  }
+
+  /** A hold (or release, louder, …) from the snapped playhead for a number of beats. */
+  addDynamicsAtPlayhead(kind: DynamicsKind, beats: number, side?: Side): void {
+    if (!this.durationMs) return toast("Import a song first", "error");
+    const t = snapMs(this.project.timing, this.engine.positionMs());
+    const endT = Math.min(Math.floor(this.durationMs), Math.round(t + Math.max(0, beats) * (60000 / this.project.timing.bpm)));
+    if (t > this.durationMs) return toast("The playhead is past the end of the song", "warn");
+    const d: Dynamics = { t, endT, kind, ...(side ? { side } : {}) };
+    this.edit((p) => (p.difficulties[this.diffIndex]!.dynamics = sortDynamics([...this.dynamics, d])));
+    toast(`${DYNAMICS_LOOK[kind].label} ${fmt(t)}–${fmt(endT)}`);
+  }
+
+  private removeOrchestraItem(kind: "side" | "dyn", index: number): void {
+    this.edit((p) => {
+      const d = p.difficulties[this.diffIndex]!;
+      if (kind === "side") d.sides = (d.sides ?? []).filter((_, i) => i !== index);
+      else d.dynamics = (d.dynamics ?? []).filter((_, i) => i !== index);
+    });
+  }
+
+  private renderOrchestra(): void {
+    const jump = (t: number) => { this.view.startMs = t - 1000; this.engine.seek(t); };
+    const items: HTMLElement[] = [];
+    this.sides.forEach((s, i) => {
+      const li = el("li", { title: "Click to jump there" }, el("span", { class: "dot" }), `${fmt(s.t)} · ${SIDE_NAMES[s.side]} side`);
+      (li.firstChild as HTMLElement).style.background = theme.accent;
+      li.onclick = () => jump(s.t);
+      const x = button("✕", () => this.removeOrchestraItem("side", i), "secondary");
+      x.onclick = (e) => { e.stopPropagation(); this.removeOrchestraItem("side", i); };
+      li.append(x);
+      items.push(li);
+    });
+    this.dynamics.forEach((d, i) => {
+      const look = DYNAMICS_LOOK[d.kind];
+      const li = el("li", { title: "Click to jump there" }, el("span", { class: "dot" }), `${fmt(d.t)}–${fmt(d.endT)} · ${look.label}${d.side ? ` · ${SIDE_NAMES[d.side]}` : ""}`);
+      (li.firstChild as HTMLElement).style.background = look.color();
+      li.onclick = () => jump(d.t);
+      const x = button("✕", () => this.removeOrchestraItem("dyn", i), "secondary");
+      x.onclick = (e) => { e.stopPropagation(); this.removeOrchestraItem("dyn", i); };
+      li.append(x);
+      items.push(li);
+    });
+    if (!items.length) items.push(el("li", { class: "muted" }, "Nothing yet — the whole song plays at the centre"));
+    $("#orc-list").replaceChildren(...items);
   }
 
   mirrorSelection(): void {
@@ -810,7 +949,8 @@ export class Editor {
     window.addEventListener("keydown", (e) => {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" || tag === "SELECT" || !$("#tab-editor").classList.contains("active")) return;
-      const arrowLane = Object.entries(LANES).find(([, l]) => l.key === e.key);
+      const keyOf = (k: string) => (k.length === 1 ? k.toLowerCase() : k);
+      const arrowLane = Object.entries(LANES).find(([, l]) => l.key === keyOf(e.key));
       if (this.previewMode && arrowLane && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         return this.previewHit(Number(arrowLane[0]));
@@ -827,6 +967,9 @@ export class Editor {
       if ((e.key === "Delete" || e.key === "Backspace") && this.selection.size) { e.preventDefault(); return this.deleteSelection(); }
       if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "t") return this.tap();
       if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p") return this.togglePreview();
+      // how the selected notes are conducted
+      const style = { "2": "accent2", "3": "accent3", l: "low", n: "normal" }[e.key.toLowerCase()] as NoteStyle | undefined;
+      if (style && !e.ctrlKey && !e.altKey && this.selection.size) return this.styleSelection(style);
       if (e.code === "Space") {
         e.preventDefault();
         this.togglePlay();
@@ -840,11 +983,11 @@ export class Editor {
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         $("#btn-save").click();
-      } else if (!e.ctrlKey && !e.altKey && Object.values(LANES).some((l) => l.key === e.key)) {
+      } else if (!e.ctrlKey && !e.altKey && arrowLane) {
         // tap along: arrow keys add a note at the playhead (works while playing)
         e.preventDefault();
         if (!this.peaks) return toast("Import a song first", "warn");
-        const lane = Number(Object.entries(LANES).find(([, l]) => l.key === e.key)![0]);
+        const lane = Number(arrowLane[0]);
         this.placeNote(this.engine.positionMs(), lane, false);
       } else if (e.key === "m") {
         const c = $<HTMLInputElement>("#chk-metronome");

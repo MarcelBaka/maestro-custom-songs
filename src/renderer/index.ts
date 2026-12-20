@@ -3,9 +3,11 @@ import { GameView } from "./game";
 import { ModsView } from "./mods";
 import { runSmoke } from "./smoke";
 import { initThemePicker } from "./theme";
+import { initUpdates } from "./updates";
 import { $, toast } from "./ui";
 
 initThemePicker();
+initUpdates();
 const editor = new Editor();
 const mods = new ModsView();
 const game = new GameView();

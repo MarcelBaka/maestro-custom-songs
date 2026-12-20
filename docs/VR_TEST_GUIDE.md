@@ -86,3 +86,35 @@ Then start the game and check that the song is gone and everything else works. T
 | 6 FAIL | SoundWave/SoundCue | diagnostics + a description of the sound |
 | 7–8 not as expected | the count-in (`NumInitialBeatsToSkip`) or token presentation | write down what you saw; the gesture profile gets corrected |
 | all PASS | — | build 27226664 is marked verified in game; the gesture profile as confirmed |
+
+## Results
+
+### 2026-12-20 — first headset session (by the user)
+
+Pak `879d3f94…` (SHA-256 checked before the session), installed through the app; Maestro started from Steam with SteamVR. Steam online/offline was not recorded.
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | Maestro starts without crashing | PASS |
+| 2 | "Custom Song Test" appears in the menu (once) | PASS |
+| 3 | The original songs are still available | PASS |
+| 4 | A difficulty can be chosen | PASS |
+| 5 | The concert starts | PASS |
+| 6 | Our own audio is heard | **FAIL** — silence (no Dvořák either) |
+| 7 | Gestures at the right moments | PASS |
+| 8 | Gestures in sync, directions alternating | PASS |
+| 9 | The concert ends (applause) | PASS |
+| 10 | Back to the menu | PASS |
+| 11 | Starting the song again works | PASS |
+| 12 | Rollback restores the original game | NOT_RUN |
+
+Conclusions: build 27226664 mounts `~mods` paks and reads the `DA_Tracks` overlay; the chart (beats, count-in, tokens, applause) is read as generated, and the `HashSignature` we write is accepted (or not checked). Open: the SoundWave/SoundCue path (criterion 6), then criterion 12. Status: `IN_GAME_PARTIAL`.
+
+#### Criterion 6 (silence) — what was ruled out offline
+
+- The audio in the pak is fine: the Ogg extracted from `SW_MCS_mcs_test_001` decodes as 44 s Vorbis, 48 kHz stereo, mean −17.8 dB, peak −5.2 dB.
+- The SoundWave has the same layout as the game's Dvořák wave: same properties (Volume 1.4, PlayWhenSilent, 48 kHz, 2 channels), same bulk flags (`0x48`, inline), and the payload offset equals the header size plus the Ogg position in `.uexp`, exactly as in the original.
+- The SoundCue keeps the game's graph (attenuation, mixer, `Roto` and `Fade` crossfades); both wave players point to our wave.
+- The game writes no logs in this build (`%LOCALAPPDATA%\Maestro\Saved` holds only settings and the save), so there is no error to read.
+
+So the remaining suspects need the game: how it loads the wave through the cue's soft reference, the Vorbis stream itself (encoded by ffmpeg, not by Unreal's cooker) and the crossfade parameters at run time. Next step: a short diagnostic session with two variant paks (A: our cue and score but the game's own Dvořák wave; B: our wave re-encoded with different Vorbis settings), which tells which part is silent.

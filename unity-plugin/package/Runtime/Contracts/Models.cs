@@ -10,7 +10,28 @@ namespace Maestro.CustomSongs.Contracts
         public int Lane;
         public NoteType Type;
         public long DurationMs;
+        /// <summary>Both hands (Maestro's accent): 0 = no, 2 or 3 = the gesture counts that many times.</summary>
+        public int Accent;
+        /// <summary>Hand held low (Maestro's Low type).</summary>
+        public bool Low;
         public long EndMs => T + (Type == NoteType.Hold ? DurationMs : 0);
+    }
+
+    /// <summary>From time T on, this side of the orchestra (Maestro section position, 90 = centre) plays.</summary>
+    public sealed class SideChange
+    {
+        public long T;
+        public int Side;
+    }
+
+    /// <summary>What a section does from T to EndT: sustain (hold), cut (release), contain (hold low), crescendo, decrescendo.</summary>
+    public sealed class Dynamics
+    {
+        public long T;
+        public long EndT;
+        public string Kind;
+        /// <summary>0 = the side playing at T.</summary>
+        public int Side;
     }
 
     public sealed class Timing
@@ -24,6 +45,9 @@ namespace Maestro.CustomSongs.Contracts
     {
         public Timing Timing;
         public List<Note> Notes = new List<Note>();
+        /// <summary>Optional game elements (empty when the beatmap does not use them).</summary>
+        public List<SideChange> Sides = new List<SideChange>();
+        public List<Dynamics> Dynamics = new List<Dynamics>();
     }
 
     public sealed class DifficultyRef

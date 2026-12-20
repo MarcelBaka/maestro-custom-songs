@@ -99,5 +99,18 @@ details.sound[open] { display: block; }
 .sound-panel input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sound-panel output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .sound-panel button { align-self: flex-start; }
-header .theme { margin-left: auto; color: var(--muted); font-size: 12px; }
+header .update-box { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+header .update-box .muted { font-size: 12px; }
+header .theme { color: var(--muted); font-size: 12px; }
 header .theme select { min-width: 170px; }
+#orchestra { max-width: 360px; }
+#orchestra label { flex-wrap: wrap; gap: 6px; }
+#orchestra input[type="number"] { width: 60px; }
+.orc-list { max-height: 140px; overflow: auto; margin: 6px 0 0; padding-left: 16px; font-size: 12px; }
+.orc-list li { cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.orc-list li .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.orc-list li button { padding: 0 6px; margin-left: auto; }
+dialog.game-songs { width: min(640px, 92vw); background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: calc(var(--radius) + 4px); padding: 18px; }
+dialog.game-songs::backdrop { background: rgba(0, 0, 0, 0.55); }
+dialog.game-songs h3 { margin: 0 0 6px; font-family: var(--font-head); }
+dialog.game-songs input, dialog.game-songs select { width: 100%; margin: 6px 0; }

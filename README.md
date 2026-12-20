@@ -6,13 +6,17 @@ A beatmap editor, mod manager and reference runtime for custom songs in Maestro.
 
 The Maestro build we examined (Steam app 2701700, build **27226664**) runs on **Unreal Engine 4.27** (PCVR). Details are in [docs/unreal-probe-report.md](docs/unreal-probe-report.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-- **Done, not yet verified in VR:** the app builds a `MaestroCustomSongs_P.pak` from the installed songs (our own UE 4.27 assets: SoundWave, SoundCue, ScoreAsset, MaestroMapAsset, TrackAsset, a cover and an overlay of the `DA_Tracks` catalog). It validates the pak offline and installs it to the game's `Content/Paks/~mods`, with backups, recovery and a lock while the game is running. The original game files are never modified.
-- **Still to confirm in a headset:** whether the game mounts the pak, shows the song and plays it correctly. See [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md). Until then the integration is marked experimental (`COMPATIBLE_STATIC`).
+- **Done, partly verified in VR (2026-12-20):** the app builds a `MaestroCustomSongs_P.pak` from the installed songs (our own UE 4.27 assets: SoundWave, SoundCue, ScoreAsset, MaestroMapAsset, TrackAsset, a cover and an overlay of the `DA_Tracks` catalog). It validates the pak offline and installs it to the game's `Content/Paks/~mods`, with backups, recovery and a lock while the game is running. The original game files are never modified.
+- **Headset test, 2026-12-20:** the game mounts the pak, lists "Custom Song Test" next to the original songs, plays it at every step from the menu to the applause and back, and the gestures come on time and in order (criteria 1–5 and 7–11 PASS). **Our own audio is not heard (criterion 6 FAIL)**, and the rollback (criterion 12) is not checked yet. So the integration stays experimental (`IN_GAME_PARTIAL`, not `IN_GAME_VERIFIED`). Results: [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md#results).
 - Lane mapping: lane 0=Down, 1=Left, 2=Right, 3=Up (token values read from the game). Hold notes are not supported because the game has no hold gesture; the build reports them instead of dropping them.
 - **Unity is a test environment** for the runtime, not part of the game. The C# `NullGameAdapter` is unchanged.
 - The `song.json`, `*.beatmap.json` and `index.json` formats and `.mcsproj` projects are unchanged.
 
 Progress and test results: [RAPORT.md](RAPORT.md). Problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## Learning from the game's own charts
+
+With the game detected, **Maestro songs…** in the editor opens any of the game's songs (all difficulties, sides, holds and music) as a study copy, to see how the original charts use both-hands notes, low gestures, diagonals and holds. Study copies cannot be exported or shared. Note types in the game: [docs/GAME_NOTE_TYPES.md](docs/GAME_NOTE_TYPES.md).
 
 ## Maestro (VR) quick start
 
@@ -57,7 +61,15 @@ npm run unreal:test-song                                                 # synth
 npm run unreal:build -- "D:\Steam\steamapps\common\Maestro" out/mcs_test_001-1.0.0.zip   # PAK to out/unreal-build
 ```
 
-### Desktop app (Windows)
+### Installer and updates (Windows)
+
+```powershell
+npm run dist:win
+```
+
+Builds `release\installer\Maestro-Custom-Songs-Setup-<version>.exe` (electron-builder, NSIS, per-user install, Start menu and desktop shortcuts, the app icon from `build/icon.svg` — re-render it with `npm run icon`). The installed app checks the project's GitHub releases a few seconds after it starts and shows the result in the top bar; it downloads and installs a new version only after you click **Download update** and **Restart and install**. Publishing a version: bump `version` in `package.json`, run `npm run dist:win`, and attach the installer, its `.blockmap` and `latest.yml` to a GitHub release tagged `v<version>`. Update checks only work while the releases are publicly readable; settings and data stay in `%APPDATA%\maestro-custom-songs` across updates. The installer is not code-signed, so Windows SmartScreen asks once before running it.
+
+### Portable folder (Windows)
 
 ```powershell
 npm run package

@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import type { ChartIR } from "./chart-converter";
+import { getProfile, type GestureProfile } from "./gesture-mapper";
 import { GameAssets, packageOf, toPakPath } from "./game-assets";
 import { serializePackage, type PackageModel } from "./pak/package";
 import type { Property, PropValue } from "./pak/properties";
@@ -228,7 +229,34 @@ function scoreBeatsValue(templateArr: PropValue, ir: ChartIR): PropValue {
   return { ...templateArr, items };
 }
 
-function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR): PackageModel {
+/** Section name in this score: VR `Score_400_<side>`, flat screen `Score_Flat_<mapped side>`. */
+function sectionName(profile: GestureProfile, side: number, flat: boolean): string {
+  if (!flat) return `${profile.vrSectionPrefix}${side}`;
+  const f = profile.flatSide[side];
+  if (f === undefined) throw new GeneratorError(`no flat-screen section for side ${side}`);
+  return `${profile.flatSectionPrefix}${f}`;
+}
+
+/** Items cloned from the template's first entry, so the struct layout is the game's own. */
+function structItems(templateArr: PropValue, structName: string, rows: Array<Record<string, PropValue>>): PropValue {
+  if (templateArr.kind !== "array" || templateArr.innerStruct !== structName) throw new GeneratorError(`template ${structName} list has an unexpected type`);
+  const sample = templateArr.items[0];
+  if (!sample || sample.kind !== "struct") throw new GeneratorError(`template ${structName} list is empty: cannot copy its layout`);
+  return {
+    ...templateArr,
+    items: rows.map((row) => ({
+      kind: "struct",
+      structName,
+      fields: sample.fields.map((f) => {
+        if (!(f.name in row)) throw new GeneratorError(`${structName} has an unknown field ${f.name} in this build`);
+        return { ...f, value: row[f.name]! };
+      }),
+    })),
+  };
+}
+
+function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR, flat: boolean): PackageModel {
+  const profile = getProfile(ir.profile);
   const m = g.loadPackage(templatePkg);
   renamePackage(m, templatePkg, newPkg, [[objectPath(cuePkgOld), objectPath(cuePkgNew)], [cuePkgOld, cuePkgNew]]);
   const p = propsOf(m);
@@ -236,17 +264,32 @@ function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOl
   setValue(p, "NumInitialBeatsToSkip", { kind: "int", value: ir.countInBeats });
   setValue(p, "ApplauseTime", { kind: "float", value: ir.applauseTimeSec });
   setValue(p, "ScoreBeats", scoreBeatsValue(find(p, "ScoreBeats").value, ir));
-  for (const name of ["ScoreDynamics", "ScoreCues"]) {
-    const v = find(p, name).value;
-    if (v.kind === "array") setValue(p, name, { ...v, items: [] });
-  }
+  const cues = find(p, "ScoreCues").value;
+  if (cues.kind === "array") setValue(p, "ScoreCues", { ...cues, items: [] }); // instrument cues: not in our format
+  const dyn = find(p, "ScoreDynamics").value;
+  if (ir.dynamics.length) {
+    const musicians = (dyn.kind === "array" && dyn.items[0]?.kind === "struct" ? dyn.items[0].fields.find((f) => f.name === "MusicianIds")?.value : undefined) as PropValue | undefined;
+    if (!musicians || musicians.kind !== "array") throw new GeneratorError("template ScoreDynamics has no MusicianIds list");
+    setValue(p, "ScoreDynamics", structItems(dyn, "ScoreDynamics", ir.dynamics.map((d) => ({
+      DynamicsType: { kind: "enum", enumType: "EDynamicsType", value: profile.dynamicsEnum[d.kind]! } as PropValue,
+      Instrument: { kind: "name", value: sectionName(profile, d.side, flat) } as PropValue,
+      MusicianIds: { ...musicians, items: [] } as PropValue, // the whole section (the game also has entries without musicians)
+      BeatIndexBegin: { kind: "int", value: d.beginBeat } as PropValue,
+      BeatIndexEnd: { kind: "int", value: d.endBeat } as PropValue,
+    }))));
+  } else if (dyn.kind === "array") setValue(p, "ScoreDynamics", { ...dyn, items: [] });
   const inst = find(p, "ScoreInstruments").value;
-  if (inst.kind === "array" && inst.items[0]?.kind === "struct") {
+  if (ir.sections.length) {
+    setValue(p, "ScoreInstruments", structItems(inst, "ScoreInstrument", ir.sections.map((s) => ({
+      BeatIndexBegin: { kind: "int", value: s.beatIndex } as PropValue,
+      Instrument: { kind: "name", value: sectionName(profile, s.side, flat) } as PropValue,
+    }))));
+  } else if (inst.kind === "array" && inst.items[0]?.kind === "struct") {
     const first = inst.items[0];
     setValue(p, "ScoreInstruments", { ...inst, items: [{ ...first, fields: first.fields.map((f) => (f.name === "BeatIndexBegin" ? { ...f, value: { kind: "int", value: ir.countInBeats } as PropValue } : f)) }] });
   }
   // Own signature of our own chart — never a copied one. Meaning of the field is unconfirmed.
-  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]) })).digest("hex");
+  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]), sections: ir.sections, dynamics: ir.dynamics })).digest("hex");
   setValue(p, "HashSignature", { kind: "str", value: sig });
   return m;
 }
@@ -327,8 +370,8 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     const S = `${root}/Score_${A}_${slot}`;
     const SF = `${root}/Score_${A}_Flat_${slot}`;
     const M = `${root}/Map_${A}_${slot}`;
-    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir) });
-    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir) });
+    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir, false) });
+    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir, true) });
     const mm = g.loadPackage(T.maps.Easy);
     renamePackage(mm, T.maps.Easy, M, [[objectPath(T.score), objectPath(S)], [objectPath(T.flatScore), objectPath(SF)]]);
     const mp = propsOf(mm);

@@ -4,7 +4,7 @@
 
 | Steam build | EXE SHA-256 | Engine | Gesture profile | Status |
 |---|---|---|---|---|
-| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **STATIC_VERIFIED** — paks build and pass offline validation; **not verified in VR** |
+| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **IN_GAME_PARTIAL** (headset test 2026-12-20) — the song is listed and plays, gestures on time; **own audio not heard**, rollback not checked |
 | build from 2026-08-10 (described by ScarVite/Maestro-Mods) | unknown | UE 4.27.2 | — | unsupported: no local measurement |
 
 Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows removing the mod. After a game update:
@@ -18,17 +18,22 @@ Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows
 
 ## Project formats (unchanged)
 
-`song.json`, `*.beatmap.json`, `index.json` (`formatVersion: 1`) and `.mcsproj` are unchanged. The adapter only reads them; the same ZIP works in the editor, the manager, the Unity runtime and the Unreal adapter.
+`song.json`, `*.beatmap.json`, `index.json` (`formatVersion: 1`) and `.mcsproj` keep version 1; since 2026-12-20 the beatmap has optional game-element fields (SPEC §2.1), and files without them are unchanged. The adapter only reads them; the same ZIP works in the editor, the manager, the Unity runtime and the Unreal adapter.
 
 | Beatmap element | In the game | Notes |
 |---|---|---|
 | `timing.bpm` | `Beats` grid + count-in (`NumInitialBeatsToSkip` = 4) | one BPM per song |
 | `timing.offsetMs` | shifts the grid | note times are already relative to the audio; the offset is not added a second time |
 | `notes[].t` | `ScoreBeat.BeatIndex` (exact time: count-in + t/1000) | zero quantization error |
-| `lane` 0/1/2/3 | `EScoreToken` Down(1)/Left(2)/Right(3)/Up(0) | presentation to be confirmed in VR |
-| `type: tap` | `TokenType` Normal(0) | |
-| `type: hold` | **not supported** | the game has no "hold" gesture type; `EDynamicsType::Sustain` is orchestra dynamics, so the build reports an error instead of dropping notes |
-| up to 3 notes at once | 1 `ScoreBeat` with 1–3 tokens | 4 at once → error |
+| `lane` 0/1/2/3 | `EScoreToken` Down(1)/Left(2)/Right(3)/Up(0) | confirmed in VR 2026-12-20 (gestures on time and in order) |
+| `lane` 4/5 | `EScoreToken` DownLeft(4)/DownRight(5) | the game uses them only in accents |
+| `type: tap`, one gesture on the beat | `TokenType` Normal(0) | |
+| `accent: 2/3` | `TokenType` Accent(2), token repeated | several notes at once are also an Accent beat |
+| `low: true` | `TokenType` Low(1) | alone on its beat |
+| `sides[]` | `ScoreInstruments` `Score_400_<side>` / `Score_Flat_<75,105,135>` | flat-screen pairing from the game's VR/flat chart pairs |
+| `dynamics[]` | `ScoreDynamics` (Sustain, Cut, Contain, Crescendo, Decrescendo), no musician list | `ScoreCues` (pointing at an instrument) are not in the format and stay empty |
+| `type: hold` | **not supported** | the game has no "hold" gesture; holding is section dynamics — use `dynamics` (sustain) instead |
+| up to 3 gestures at once (accents count 2–3) | 1 `ScoreBeat` with 1–3 tokens | more → error |
 | difficulties (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sorted by `level`; missing slots share the map of the neighbouring difficulty |
 | OGG/MP3/WAV audio | SoundWave OGG 48 kHz stereo (inline) | ffmpeg conversion; ffmpeg must be on PATH |
 | `cover` PNG/JPG | Texture2D BGRA 512×512 | without a cover, a generated image is used |

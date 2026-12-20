@@ -1,3 +1,4 @@
+import { cleanNote, gameElements } from "./beatmap-io";
 import { CustomSongsError } from "./errors";
 import { sortNotes, type ProjectFile } from "./project";
 import type { Note } from "./types";
@@ -34,7 +35,6 @@ export function projectFromPackage(files: Map<string, Uint8Array>, sha256: (data
     }
   }
 
-  const copyNote = (n: Note): Note => (n.type === "hold" ? { t: n.t, lane: n.lane, type: "hold", durationMs: n.durationMs } : { t: n.t, lane: n.lane, type: "tap" });
   const project: ProjectFile = {
     formatVersion: 1,
     meta: {
@@ -48,7 +48,10 @@ export function projectFromPackage(files: Map<string, Uint8Array>, sha256: (data
     },
     audio: { path: manifest.audio.file, durationMs: manifest.audio.durationMs, sha256: manifest.audio.sha256 },
     timing: { ...first.timing },
-    difficulties: manifest.difficulties.map((d) => ({ id: d.id, name: d.name, level: d.level, notes: sortNotes(beatmaps.get(d.id)!.notes.map(copyNote)) })),
+    difficulties: manifest.difficulties.map((d) => {
+      const bm = beatmaps.get(d.id)!;
+      return { id: d.id, name: d.name, level: d.level, notes: sortNotes(bm.notes.map(cleanNote)), ...gameElements(bm) };
+    }),
     ...(manifest.cover ? { cover: { path: manifest.cover } } : {}),
   };
   return { project, audioFile: hasAudio ? manifest.audio.file : null, coverFile: manifest.cover ?? null, warnings };

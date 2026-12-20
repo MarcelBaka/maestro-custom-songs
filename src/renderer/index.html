@@ -14,6 +14,10 @@
       <button data-tab="mods">Mod Manager</button>
       <button data-tab="game">Maestro (VR)</button>
     </nav>
+    <span id="update-box" class="update-box">
+      <span id="update-text" class="muted"></span>
+      <button id="btn-update" class="secondary" hidden></button>
+    </span>
     <label class="theme" title="Choose how the app looks (designs A–G)">Look <select id="theme-select"></select></label>
   </header>
 
@@ -32,6 +36,7 @@
         <span class="spacer"></span>
         <button id="btn-new" class="secondary">New</button>
         <button id="btn-open" class="secondary">Open…</button>
+        <button id="btn-game-songs" class="secondary" title="Open one of Maestro's own songs to see how it is charted (study copy: it cannot be exported)">Maestro songs…</button>
         <button id="btn-save" class="secondary" title="Ctrl+S">Save</button>
         <button id="btn-saveas" class="secondary">Save As…</button>
       </div>
@@ -81,7 +86,11 @@
       <canvas id="timeline"></canvas>
       <div id="selection-bar" class="selection-bar" hidden>
         <span id="selection-count"></span>
-        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right">⇅ Mirror</button>
+        <button id="sel-accent2" class="secondary" title="Both hands — Maestro's yellow notes (key 2)">✋✋ ×2</button>
+        <button id="sel-accent3" class="secondary" title="Both hands, counted three times (key 3)">×3</button>
+        <button id="sel-low" class="secondary" title="Hand held low (key L)">Low</button>
+        <button id="sel-normal" class="secondary" title="Ordinary gesture (key N)">Normal</button>
+        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right, ↙ ↔ ↘">⇅ Mirror</button>
         <button id="sel-copy" class="secondary" title="Ctrl+C">Copy</button>
         <button id="sel-delete" class="secondary" title="Delete">Delete</button>
         <button id="sel-clear" class="secondary" title="Esc">Clear selection</button>
@@ -91,7 +100,8 @@
         <span id="note-count" class="count"></span>
         <span id="maestro-warnings" class="maestro-warnings"></span>
         <span><kbd>Click</kbd> add or remove a note</span>
-        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> add a note at the playhead (tap along while it plays)</span>
+        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>Z</kbd><kbd>X</kbd> add a note at the playhead (tap along while it plays)</span>
+        <span>selected: <kbd>2</kbd><kbd>3</kbd> both hands · <kbd>L</kbd> low · <kbd>N</kbd> normal</span>
         <span><kbd>Space</kbd> play / pause</span>
         <span><kbd>Click</kbd> the waveform to jump there</span>
         <span><kbd>Wheel</kbd> scroll · <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zoom</span>
@@ -121,6 +131,23 @@
           <label>New difficulty <input id="new-diff-id" placeholder="e.g. hard" /></label>
           <button id="btn-add-diff">Add Difficulty</button>
         </fieldset>
+        <fieldset id="orchestra">
+          <legend>Orchestra (Maestro)</legend>
+          <p class="muted">Which side plays, and holds — set at the playhead.</p>
+          <label>Side <select id="orc-side">
+            <option value="40">Far left (40)</option><option value="65">Left (65)</option><option value="90" selected>Centre (90)</option>
+            <option value="115">Centre-right (115)</option><option value="140">Right (140)</option><option value="165">Far right (165)</option>
+          </select> <button id="btn-set-side" class="secondary">Set from playhead</button></label>
+          <label>Action <select id="orc-kind">
+            <option value="sustain">Hold (sustain)</option><option value="cut">Release (cut)</option><option value="contain">Hold low (contain)</option>
+            <option value="crescendo">Louder (crescendo)</option><option value="decrescendo">Quieter (decrescendo)</option>
+          </select></label>
+          <label>For <input id="orc-beats" type="number" min="0" max="64" value="4" /> beats, on <select id="orc-on">
+            <option value="">the side playing then</option><option value="40">far left</option><option value="65">left</option><option value="90">centre</option><option value="115">centre-right</option><option value="140">right</option><option value="165">far right</option>
+          </select></label>
+          <button id="btn-add-dyn">Add at playhead</button>
+          <ul id="orc-list" class="orc-list"></ul>
+        </fieldset>
         <fieldset class="grow">
           <legend>Validation and Export</legend>
           <p id="export-state"></p>
@@ -131,6 +158,15 @@
         </fieldset>
       </div>
     </section>
+
+    <dialog id="game-songs" class="game-songs">
+      <h3>Maestro's own songs</h3>
+      <p class="muted">Opens a song from your installed game with all four difficulties, its sides and holds, and its music — to see how the game's charts are made. It is a <b>study copy</b>: you can play and change it here, but it cannot be exported or shared (the charts and music belong to the game's makers).</p>
+      <input id="game-songs-filter" type="search" placeholder="Search title, composer, DLC…" />
+      <select id="game-songs-list" size="12"></select>
+      <p id="game-songs-state" class="muted"></p>
+      <div class="toolbar"><span class="spacer"></span><button id="game-songs-cancel" class="secondary">Cancel</button><button id="game-songs-open" class="primary">Open</button></div>
+    </dialog>
 
     <section id="tab-mods" class="tab">
       <fieldset>
@@ -174,7 +210,7 @@
       <p id="installed-empty" class="muted">No songs installed.</p>
     </section>
     <section id="tab-game" class="tab">
-      <p class="banner warn">The Maestro integration is experimental: the pak passes offline validation but has not been tested in a VR headset yet. The original game files are never modified.</p>
+      <p class="banner warn">The Maestro integration is experimental. Headset test 2026-12-20: the song is listed and plays with gestures on time, but its own audio is not heard yet. The original game files are never modified.</p>
       <fieldset>
         <legend>Game</legend>
         <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Choose Folder…</button></p>

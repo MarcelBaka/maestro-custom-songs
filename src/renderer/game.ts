@@ -4,7 +4,7 @@ import { $, button, el, toast } from "./ui";
 const COMPAT_LABEL: Record<string, [string, string]> = {
   NOT_FOUND: ["game not found", "bad"],
   INCOMPATIBLE_BUILD: ["unsupported build (game updated?)", "bad"],
-  COMPATIBLE_STATIC: ["statically compatible — not verified in VR", "warn"],
+  COMPATIBLE_STATIC: ["partly verified in VR — song and gestures work, own audio not heard yet", "warn"],
   IN_GAME_VERIFIED: ["verified in game", "ok"],
 };
 
