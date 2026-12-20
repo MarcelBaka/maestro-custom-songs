@@ -51,7 +51,9 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Canvas waveform with a beat grid, notes and a position marker.
 - BPM, offset, snap (1, 2, 3, 4, 6, 8, 12, 16 divisions per beat), 4 lanes (lane 0–3) **[decision]**.
 - Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
-- Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`.
+- Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`; clicks fade in over 2 ms and pass a 400 Hz high-pass (no low thump), and a limiter keeps music plus clicks from clipping.
+- Looks: a "Look" picker in the header switches between seven themes matching the Figma design sets (A Studio — default, B Concert Hall, C Daylight, D Neon Stage, E Sheet Music, F Terminal, G Pastel). A theme changes colours, fonts and corner radius of the page and the timeline/preview canvases, is remembered by the app, and never touches projects or packages **[decision]**.
+- Sound settings for listening in the editor: music volume, a 3-band equaliser (bass 150 Hz shelf, mid 1 kHz, treble 4 kHz shelf, ±12 dB) and click volume, remembered by the app; bass starts at −6 dB. They never change the exported audio **[decision]**.
 - ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
 - Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
 - Auto-map: notes placed where new sounds start (spectral flux), snapped to the beat grid and thinned to Easy/Normal/Hard density; optional tempo and offset detection; one undoable edit; can fill Easy, Normal and Hard at once. A starting point for manual editing, not a finished map **[decision]**.
