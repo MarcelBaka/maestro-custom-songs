@@ -14,6 +14,7 @@
       <button data-tab="mods">Mod Manager</button>
       <button data-tab="game">Maestro (VR)</button>
     </nav>
+    <label class="theme" title="Choose how the app looks (designs A–G)">Look <select id="theme-select"></select></label>
   </header>
 
   <main>
@@ -58,6 +59,18 @@
         <span class="sep"></span>
         <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
         <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>
+        <details class="more sound" id="sound">
+          <summary title="Volume and equaliser for listening in the editor">🔊 Sound</summary>
+          <div class="sound-panel">
+            <label>Music <input id="snd-music" type="range" min="0" max="1" step="0.05" /> <output id="snd-music-v"></output></label>
+            <label>Bass <input id="snd-bass" type="range" min="-12" max="12" step="1" /> <output id="snd-bass-v"></output></label>
+            <label>Mid <input id="snd-mid" type="range" min="-12" max="12" step="1" /> <output id="snd-mid-v"></output></label>
+            <label>Treble <input id="snd-treble" type="range" min="-12" max="12" step="1" /> <output id="snd-treble-v"></output></label>
+            <label>Clicks <input id="snd-clicks" type="range" min="0" max="1" step="0.05" /> <output id="snd-clicks-v"></output></label>
+            <button id="snd-reset" class="secondary">Reset</button>
+            <span class="muted">Only what you hear in the editor — the exported song is unchanged</span>
+          </div>
+        </details>
         <details class="more">
           <summary>More</summary>
           <label title="Shift the beat grid if the first beat is not at 0 ms">Grid offset <input id="offset" type="number" min="-10000" max="10000" step="1" /> ms</label>

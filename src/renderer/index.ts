@@ -2,8 +2,10 @@ import { Editor } from "./editor";
 import { GameView } from "./game";
 import { ModsView } from "./mods";
 import { runSmoke } from "./smoke";
+import { initThemePicker } from "./theme";
 import { $, toast } from "./ui";
 
+initThemePicker();
 const editor = new Editor();
 const mods = new ModsView();
 const game = new GameView();

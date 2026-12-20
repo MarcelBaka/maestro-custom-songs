@@ -1,4 +1,5 @@
 import type { PlayIssueKind } from "../core/maestro-check";
+import { DEFAULT_THEME, THEMES, type Theme } from "../core/themes";
 import type { Note, Timing } from "../core/types";
 
 export const PEAK_MS = 5;
@@ -45,6 +46,13 @@ export const LANES: Record<number, { name: string; arrow: string; color: string;
   3: { name: "Up", arrow: "↑", color: "#4cc9f0", key: "ArrowUp" },
 };
 export const ROW_ORDER = [3, 1, 2, 0];
+
+/** Active look for the canvases (set by applyTheme in theme.ts). */
+export let theme: Theme = THEMES[DEFAULT_THEME];
+export function setCanvasTheme(t: Theme): void {
+  theme = t;
+  t.lanes.forEach((c, lane) => (LANES[lane]!.color = c));
+}
 
 const LANES_TOP = LAYOUT.rulerH + LAYOUT.waveH;
 export const CANVAS_H = LANES_TOP + LAYOUT.laneH * LAYOUT.lanes;
@@ -112,7 +120,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   }
   const g = canvas.getContext("2d")!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = "#15171c";
+  g.fillStyle = theme.canvas.bg;
   g.fillRect(0, 0, w, h);
   const { view } = s;
   const G = LAYOUT.gutter;
@@ -122,9 +130,9 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   // lane rows (tinted with their gesture colour)
   for (const lane of ROW_ORDER) {
     const y = rowY(lane);
-    g.fillStyle = LANES[lane]!.color + "10";
+    g.fillStyle = LANES[lane]!.color + (theme.dark ? "10" : "14");
     g.fillRect(G, y, w - G, LAYOUT.laneH);
-    g.strokeStyle = "#262a33";
+    g.strokeStyle = theme.canvas.rowLine;
     g.beginPath();
     g.moveTo(G, y + 0.5);
     g.lineTo(w, y + 0.5);
@@ -133,12 +141,12 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
 
   if (!s.peaks) {
     // empty state: say what to do instead of silently ignoring clicks
-    g.fillStyle = "#e6e8ee";
-    g.font = "600 18px system-ui";
+    g.fillStyle = theme.text;
+    g.font = `600 18px ${theme.font}`;
     g.textAlign = "center";
     g.fillText("Start by importing a song", G + (w - G) / 2, LANES_TOP + 70);
-    g.fillStyle = "#8a93a6";
-    g.font = "14px system-ui";
+    g.fillStyle = theme.muted;
+    g.font = `14px ${theme.font}`;
     g.fillText("Click anywhere here, or use “Import Audio”. OGG, MP3 or WAV.", G + (w - G) / 2, LANES_TOP + 98);
     g.textAlign = "left";
   } else {
@@ -149,7 +157,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     const barPx = beat * 4 * view.pxPerMs;
     const labelEvery = Math.max(1, Math.ceil(56 / barPx));
     const firstTick = Math.ceil((view.startMs - s.timing.offsetMs) / sub);
-    g.font = "11px system-ui";
+    g.font = `11px ${theme.font}`;
     for (let k = firstTick; s.timing.offsetMs + k * sub < endMs; k++) {
       const ms = s.timing.offsetMs + k * sub;
       if (ms < 0 || ms > s.durationMs) continue;
@@ -159,13 +167,13 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       const bar = k / s.timing.snap / 4;
       const isBar = isBeat && Number.isInteger(bar);
       if (!isBeat && subPx < 7) continue;
-      g.strokeStyle = isBar ? "#566070" : isBeat ? "#363c48" : "#23272f";
+      g.strokeStyle = isBar ? theme.canvas.bar : isBeat ? theme.canvas.beat : theme.canvas.sub;
       g.beginPath();
       g.moveTo(x, isBar ? 0 : waveTop);
       g.lineTo(x, h);
       g.stroke();
       if (isBar && bar % labelEvery === 0) {
-        g.fillStyle = "#8a93a6";
+        g.fillStyle = theme.muted;
         g.fillText(fmtTime(ms), x + 4, 15);
       }
     }
@@ -173,7 +181,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     // waveform
     const mid = waveTop + LAYOUT.waveH / 2;
     const amp = LAYOUT.waveH / 2 - 6;
-    g.fillStyle = "#7f8cff";
+    g.fillStyle = theme.canvas.wave;
     for (let x = G; x < w; x++) {
       const a = Math.floor(xToMs(view, x) / PEAK_MS);
       const b = Math.max(a + 1, Math.floor(xToMs(view, x + 1) / PEAK_MS));
@@ -189,9 +197,9 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     // after the end of the audio: notes there block the export
     const endX = Math.max(G, msToX(view, s.durationMs));
     if (endX < w) {
-      g.fillStyle = "rgba(255,80,80,0.12)";
+      g.fillStyle = theme.bad + "1f";
       g.fillRect(endX, 0, w - endX, h);
-      g.fillStyle = "#ff8a8a";
+      g.fillStyle = theme.bad;
       g.fillText("end of song", endX + 6, waveTop + 14);
     }
 
@@ -206,24 +214,24 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       if (x2 < G - size || x > w + size) continue;
       const y = rowY(n.lane) + (LAYOUT.laneH - size) / 2;
       const past = n.t + (n.durationMs ?? 0) > s.durationMs;
-      const color = past ? "#ff3b3b" : LANES[n.lane]!.color;
+      const color = past ? theme.bad : LANES[n.lane]!.color;
       if (n.type === "hold") {
         g.fillStyle = color + "66";
         roundRect(g, x, y + 10, Math.max(0, x2 - x), size - 20, 6);
         g.fill();
       }
       g.fillStyle = color;
-      roundRect(g, x - size / 2, y, size, size, 8);
+      roundRect(g, x - size / 2, y, size, size, theme.canvas.noteRadius);
       g.fill();
-      g.fillStyle = "#15171c";
-      g.font = "bold 20px system-ui";
+      g.fillStyle = theme.canvas.noteText;
+      g.font = `bold 20px ${theme.font}`;
       g.textAlign = "center";
       g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + 7);
       g.textAlign = "left";
       const flag = s.flagged?.get(key);
       if (flag) {
         // red ring: the game cannot play it; amber dot: very dense, only a warning
-        const col = flag === "dense" ? "#ffb020" : "#ff3b3b";
+        const col = flag === "dense" ? theme.warn : theme.bad;
         g.strokeStyle = col;
         g.lineWidth = 3;
         roundRect(g, x - size / 2 - 4, y - 4, size + 8, size + 8, 10);
@@ -233,14 +241,14 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
         g.beginPath();
         g.arc(x + size / 2, y, 8, 0, Math.PI * 2);
         g.fill();
-        g.fillStyle = "#15171c";
-        g.font = "bold 12px system-ui";
+        g.fillStyle = theme.canvas.bg;
+        g.font = `bold 12px ${theme.font}`;
         g.textAlign = "center";
         g.fillText("!", x + size / 2, y + 4);
         g.textAlign = "left";
       }
       if (isSel) {
-        g.strokeStyle = "#ffffff";
+        g.strokeStyle = theme.canvas.strong;
         g.lineWidth = 2;
         g.setLineDash([4, 3]);
         roundRect(g, x - size / 2 - 6, y - 6, size + 12, size + 12, 12);
@@ -251,9 +259,9 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     }
     if (s.box) {
       const bx = Math.min(s.box.x0, s.box.x1), by = Math.min(s.box.y0, s.box.y1);
-      g.fillStyle = "rgba(127,140,255,0.12)";
+      g.fillStyle = theme.accent + "1f";
       g.fillRect(bx, by, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
-      g.strokeStyle = "#7f8cff";
+      g.strokeStyle = theme.accent;
       g.setLineDash([5, 4]);
       g.strokeRect(bx + 0.5, by + 0.5, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
       g.setLineDash([]);
@@ -264,7 +272,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       const x = msToX(view, s.hover.ms);
       const y = rowY(s.hover.lane) + (LAYOUT.laneH - size) / 2;
       if (s.hover.remove) {
-        g.strokeStyle = "#ffffff";
+        g.strokeStyle = theme.canvas.strong;
         g.lineWidth = 2;
         roundRect(g, x - size / 2 - 3, y - 3, size + 6, size + 6, 10);
         g.stroke();
@@ -272,7 +280,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       } else if (x >= G) {
         g.globalAlpha = 0.35;
         g.fillStyle = LANES[s.hover.lane]!.color;
-        roundRect(g, x - size / 2, y, size, size, 8);
+        roundRect(g, x - size / 2, y, size, size, theme.canvas.noteRadius);
         g.fill();
         g.globalAlpha = 1;
       }
@@ -281,7 +289,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     // playhead
     const px = Math.round(msToX(view, s.positionMs)) + 0.5;
     if (px >= G) {
-      g.strokeStyle = "#ffffff";
+      g.strokeStyle = theme.canvas.strong;
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(px, 0);
@@ -292,24 +300,24 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   }
 
   // gutter: lane names, drawn last so nothing scrolls over them
-  g.fillStyle = "#1d2027";
+  g.fillStyle = theme.canvas.gutter;
   g.fillRect(0, 0, G, h);
-  g.strokeStyle = "#2c313b";
+  g.strokeStyle = theme.line;
   g.beginPath();
   g.moveTo(G - 0.5, 0);
   g.lineTo(G - 0.5, h);
   g.stroke();
-  g.font = "12px system-ui";
-  g.fillStyle = "#8a93a6";
+  g.font = `12px ${theme.font}`;
+  g.fillStyle = theme.muted;
   g.fillText("Song", 12, waveTop + LAYOUT.waveH / 2 + 4);
   for (const lane of ROW_ORDER) {
     const y = rowY(lane) + LAYOUT.laneH / 2;
     const info = LANES[lane]!;
     g.fillStyle = info.color;
-    g.font = "bold 20px system-ui";
+    g.font = `bold 20px ${theme.font}`;
     g.fillText(info.arrow, 12, y + 7);
-    g.font = "600 13px system-ui";
-    g.fillStyle = "#e6e8ee";
+    g.font = `600 13px ${theme.font}`;
+    g.fillStyle = theme.text;
     g.fillText(info.name, 38, y + 5);
   }
 }

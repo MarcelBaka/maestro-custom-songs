@@ -1,3 +1,4 @@
+import { DEFAULT_SOUND, type SoundSettings } from "../core/sound-settings";
 import type { Note, Timing } from "../core/types";
 
 /**
@@ -9,8 +10,16 @@ export class AudioEngine {
   buffer: AudioBuffer | null = null;
   metronome = false;
   hitsounds = true;
-  private readonly master = this.ctx.createGain();
-  private readonly clicks = this.ctx.createGain();
+  // music: source → bass (low shelf) → mid (peak) → treble (high shelf) → music gain → limiter → out
+  readonly bass = this.ctx.createBiquadFilter();
+  readonly mid = this.ctx.createBiquadFilter();
+  readonly treble = this.ctx.createBiquadFilter();
+  readonly master = this.ctx.createGain();
+  // clicks: oscillators → high-pass (no low thump) → click gain → limiter
+  private readonly clickFilter = this.ctx.createBiquadFilter();
+  readonly clicks = this.ctx.createGain();
+  /** Keeps music plus clicks from clipping (loud bass and a click at once used to distort). */
+  private readonly limiter = this.ctx.createDynamicsCompressor();
   private source: AudioBufferSourceNode | null = null;
   private startCtxTime = 0;
   private startOffsetMs = 0;
@@ -24,9 +33,42 @@ export class AudioEngine {
     private readonly timing: () => Timing,
     private readonly notes: () => Note[],
   ) {
-    this.master.connect(this.ctx.destination);
-    this.clicks.gain.value = 0.6;
-    this.clicks.connect(this.ctx.destination);
+    this.bass.type = "lowshelf";
+    this.bass.frequency.value = 150;
+    this.mid.type = "peaking";
+    this.mid.frequency.value = 1000;
+    this.mid.Q.value = 0.8;
+    this.treble.type = "highshelf";
+    this.treble.frequency.value = 4000;
+    this.bass.connect(this.mid).connect(this.treble).connect(this.master).connect(this.limiter);
+    this.clickFilter.type = "highpass";
+    this.clickFilter.frequency.value = 400;
+    this.clickFilter.connect(this.clicks).connect(this.limiter);
+    this.limiter.threshold.value = -3;
+    this.limiter.knee.value = 6;
+    this.limiter.ratio.value = 12;
+    this.limiter.attack.value = 0.003;
+    this.limiter.release.value = 0.12;
+    this.limiter.connect(this.ctx.destination);
+    this.applySound(DEFAULT_SOUND);
+  }
+
+  /** Volume and equaliser for listening in the editor (does not change the exported audio). */
+  applySound(s: SoundSettings): void {
+    const now = this.ctx.currentTime;
+    const set = (p: AudioParam, v: number) => {
+      p.cancelScheduledValues(now);
+      if (this.ctx.state === "running" && this.playing) {
+        // a 30 ms ramp while music plays, so moving a slider does not crackle
+        p.setValueAtTime(p.value, now);
+        p.linearRampToValueAtTime(v, now + 0.03);
+      } else p.value = v; // nothing playing: apply at once (the audio clock may be paused)
+    };
+    set(this.master.gain, s.music);
+    set(this.bass.gain, s.bass);
+    set(this.mid.gain, s.mid);
+    set(this.treble.gain, s.treble);
+    set(this.clicks.gain, s.clicks);
   }
 
   get playing(): boolean {
@@ -55,7 +97,7 @@ export class AudioEngine {
     if (this.startOffsetMs >= this.durationMs - 1) this.startOffsetMs = 0;
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffer;
-    src.connect(this.master);
+    src.connect(this.bass);
     this.startCtxTime = this.ctx.currentTime + 0.05;
     src.start(this.startCtxTime, this.startOffsetMs / 1000);
     src.onended = () => {
@@ -130,9 +172,11 @@ export class AudioEngine {
     const g = this.ctx.createGain();
     o.frequency.value = freq;
     o.type = "triangle";
-    g.gain.setValueAtTime(gain, when);
+    // 2 ms fade-in: an instant start is a step that sounds like a low thump
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(gain, when + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, when + len);
-    o.connect(g).connect(this.clicks);
+    o.connect(g).connect(this.clickFilter);
     o.start(when);
     o.stop(when + len + 0.01);
     this.scheduledClicks++;

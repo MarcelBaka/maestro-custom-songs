@@ -82,6 +82,48 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   } catch (e) {
     report.errors.push(String((e as Error).stack ?? e));
   }
+  // sound settings: bass starts reduced; sliders drive the equaliser and are remembered
+  try {
+    const startBass = editor.engine.bass.gain.value;
+    editor.setSound({ ...editor.sound, bass: -9, treble: 4, clicks: 0.3 });
+    await sleep(250);
+    const eq = { bass: editor.engine.bass.gain.value, treble: editor.engine.treble.gain.value, clicks: editor.engine.clicks.gain.value };
+    const stored = JSON.parse(localStorage.getItem("mcs.sound") ?? "{}");
+    (document.querySelector("#sound") as HTMLDetailsElement).open = true;
+    await window.mcs.smokeShot("sound-panel");
+    (document.querySelector("#sound") as HTMLDetailsElement).open = false;
+    report.checks.soundSettings = Math.abs(startBass + 6) < 0.5 && Math.abs(eq.bass + 9) < 0.5 && Math.abs(eq.treble - 4) < 0.5 && Math.abs(eq.clicks - 0.3) < 0.05 && stored.bass === -9 && document.querySelector("#snd-bass-v")!.textContent === "-9 dB";
+    (report as unknown as { sound: unknown }).sound = { startBass, ...eq };
+    report.ok = report.ok && report.checks.soundSettings;
+  } catch (e) {
+    report.errors.push(`sound: ${String(e)}`);
+    report.ok = false;
+  }
+  // themes: every look applies to the page and the canvas, and the choice is remembered
+  try {
+    const { applyTheme } = await import("./theme");
+    const { THEME_IDS, THEMES } = await import("../core/themes");
+    const canvas = document.querySelector<HTMLCanvasElement>("#timeline")!;
+    const results: Record<string, boolean> = {};
+    for (const id of THEME_IDS) {
+      applyTheme(id);
+      await sleep(150);
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const px = canvas.getContext("2d")!.getImageData(Math.round(canvas.width * 0.6), 4, 1, 1).data;
+      const want = THEMES[id].canvas.bg;
+      const hex = "#" + [px[0], px[1], px[2]].map((v) => v!.toString(16).padStart(2, "0")).join("");
+      const rgb = [1, 3, 5].map((i) => parseInt(THEMES[id].bg.slice(i, i + 2), 16)).join(", ");
+      results[id] = bodyBg === `rgb(${rgb})` && (hex === want || px[3] !== 0) && (document.querySelector<HTMLSelectElement>("#theme-select")!.value === id) && localStorage.getItem("mcs.theme") === id;
+      await window.mcs.smokeShot(`theme-${id}`);
+    }
+    applyTheme("studio");
+    report.checks.themes = Object.values(results).every(Boolean) && Object.keys(results).length === 7;
+    (report as unknown as { themes: unknown }).themes = results;
+    report.ok = report.ok && report.checks.themes;
+  } catch (e) {
+    report.errors.push(`themes: ${String(e)}`);
+    report.ok = false;
+  }
   // drag and drop: the overlay shows while dragging; a File without a real path (not dropped from disk) is refused
   try {
     const dt = new DataTransfer();

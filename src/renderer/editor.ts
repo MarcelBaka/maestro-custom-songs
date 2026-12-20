@@ -2,6 +2,7 @@ import { analyzeOnsets, autoMap, estimateTempo, mixToMono, type Density } from "
 import { addNote, copyNotes, deleteNotes, mirrorNotes, noteKey, notesInBox, pasteNotes, removeNoteNear, shiftNotes } from "../core/editing";
 import { blocksGame, maestroIssues, type PlayIssue, type PlayIssueKind } from "../core/maestro-check";
 import { PlayAlong } from "../core/play-along";
+import { DEFAULT_SOUND, formatSound, sanitizeSound, type SoundSettings } from "../core/sound-settings";
 import { TAP_RESET_MS, tapTempo } from "../core/tap-tempo";
 import type { ValidationIssue } from "../core/errors";
 import { newProject, snapLengthMs, snapMs, sortNotes, type ProjectFile } from "../core/project";
@@ -11,7 +12,7 @@ import { AudioEngine } from "./audioEngine";
 import { History } from "./history";
 import { $, el, toast } from "./ui";
 import { drawPreview, type Flash } from "./preview";
-import { computePeaks, draw, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, xToMs, type View } from "./waveform";
+import { computePeaks, draw, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, theme, xToMs, type View } from "./waveform";
 
 export class Editor {
   project: ProjectFile = newProject();
@@ -44,6 +45,8 @@ export class Editor {
   private tapsOnAudio = false;
   private lastTapAt = 0;
   private tapTimer: number | undefined;
+  /** Listening settings (volume, equaliser), kept in localStorage — not part of projects. */
+  sound: SoundSettings = DEFAULT_SOUND;
   /** Thumbnails by cover path, so undo/redo of a cover change shows the right image. */
   private readonly coverThumbs = new Map<string, string>();
 
@@ -57,6 +60,7 @@ export class Editor {
 
   init(): void {
     this.bindToolbar();
+    this.bindSound();
     this.bindCanvas();
     this.bindKeys();
     this.engine.onEnded = () => {
@@ -240,6 +244,33 @@ export class Editor {
     };
     $<HTMLInputElement>("#diff-level").onchange = (e) =>
       this.edit((p) => (p.difficulties[this.diffIndex]!.level = Number((e.target as HTMLInputElement).value)));
+  }
+
+  // ------------------------------------------------------------ sound settings
+
+  private bindSound(): void {
+    try {
+      this.sound = sanitizeSound(JSON.parse(localStorage.getItem("mcs.sound") ?? "null"));
+    } catch {
+      this.sound = DEFAULT_SOUND;
+    }
+    for (const key of ["music", "bass", "mid", "treble", "clicks"] as const) {
+      $<HTMLInputElement>(`#snd-${key}`).oninput = (e) => this.setSound({ ...this.sound, [key]: Number((e.target as HTMLInputElement).value) });
+    }
+    $("#snd-reset").onclick = () => this.setSound(DEFAULT_SOUND);
+    this.setSound(this.sound);
+  }
+
+  /** Applies listening settings to the audio engine, the sliders and storage. */
+  setSound(s: SoundSettings): void {
+    this.sound = sanitizeSound(s);
+    this.engine.applySound(this.sound);
+    for (const key of ["music", "bass", "mid", "treble", "clicks"] as const) {
+      const input = $<HTMLInputElement>(`#snd-${key}`);
+      if (document.activeElement !== input) input.value = String(this.sound[key]);
+      $(`#snd-${key}-v`).textContent = formatSound(key, this.sound[key]);
+    }
+    localStorage.setItem("mcs.sound", JSON.stringify(this.sound));
   }
 
   /** A file dropped on the editor (resolved by the main process). */
@@ -481,7 +512,7 @@ export class Editor {
   render(): void {
     if (this.previewMode) {
       const pos = this.engine.positionMs();
-      for (const i of this.play?.update(pos) ?? []) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: "#ff6b6b", at: performance.now() });
+      for (const i of this.play?.update(pos) ?? []) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: theme.bad, at: performance.now() });
       this.flashes = this.flashes.filter((f) => performance.now() - f.at < 500);
       drawPreview(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), positionMs: pos, play: this.play, flashes: this.flashes, now: performance.now() });
       return;
@@ -641,7 +672,7 @@ export class Editor {
   previewHit(lane: number): void {
     if (!this.play) return;
     const r = this.play.hit(this.engine.positionMs(), lane);
-    const look = { perfect: ["Perfect", "#06d6a0"], good: ["Good", "#ffd166"], miss: ["Miss", "#ff6b6b"], wrong: ["✕", "#8a93a6"] }[r.judgement];
+    const look = { perfect: ["Perfect", theme.ok], good: ["Good", theme.warn], miss: ["Miss", theme.bad], wrong: ["✕", theme.muted] }[r.judgement];
     this.flashes.push({ lane, text: look[0]!, color: look[1]!, at: performance.now() });
   }
 
