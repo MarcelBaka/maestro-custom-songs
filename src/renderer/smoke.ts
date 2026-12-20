@@ -82,6 +82,22 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   } catch (e) {
     report.errors.push(String((e as Error).stack ?? e));
   }
+  // drag and drop: the overlay shows while dragging; a File without a real path (not dropped from disk) is refused
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "forged.wav", { type: "audio/wav" }));
+    window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt, bubbles: true }));
+    const shown = !document.querySelector<HTMLElement>("#drop-overlay")!.hidden;
+    await window.mcs.smokeShot("drop-overlay");
+    window.dispatchEvent(new DragEvent("dragleave", { dataTransfer: dt, bubbles: true }));
+    const hidden = document.querySelector<HTMLElement>("#drop-overlay")!.hidden;
+    const forged = await window.mcs.openDropped(new File(["x"], "forged.wav"), "editor");
+    report.checks.dragAndDrop = shown && hidden && !forged.ok;
+    report.ok = report.ok && report.checks.dragAndDrop;
+  } catch (e) {
+    report.errors.push(`drag and drop: ${String(e)}`);
+    report.ok = false;
+  }
   // Maestro (VR) tab: render its state (read-only overview; no build or install)
   try {
     await window.mcs.smokeShot("editor");

@@ -127,6 +127,14 @@
           <button id="btn-save-index-url">Save</button></p>
       </fieldset>
 
+      <details class="share" id="share">
+        <summary>Share your songs — create an index.json</summary>
+        <p class="muted">Export your songs as ZIPs, upload them to one place (for example the assets of a GitHub release), then build the index here and publish it next to them. Others paste the index address in Settings above.</p>
+        <p><label>Download address of the ZIPs <input id="share-base" class="wide" placeholder="https://github.com/&lt;owner&gt;/&lt;repo&gt;/releases/download/v1/" /></label></p>
+        <p><button id="btn-build-index" class="primary">Choose ZIPs and create index.json…</button> <span id="share-result" class="muted"></span></p>
+        <ul id="share-skipped"></ul>
+      </details>
+
       <div class="toolbar">
         <input id="mods-search" type="search" placeholder="Search: title, artist, mapper, tag…" class="wide" />
         <button id="btn-refresh-index">Refresh Index</button>
@@ -191,6 +199,7 @@
       </div>
     </section>
   </main>
+  <div id="drop-overlay" hidden><div id="drop-text">Drop to open</div></div>
   <div id="toasts"></div>
   <script src="renderer.js"></script>
 </body>
