@@ -53,6 +53,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Note editing: click adds a tap, Alt+click adds a hold one snap long, right-click deletes; undo/redo (Ctrl+Z / Ctrl+Y).
 - Metronome and hitsound synthesized in Web Audio, scheduled ahead against `AudioContext.currentTime`; clicks fade in over 2 ms and pass a 400 Hz high-pass (no low thump), and a limiter keeps music plus clicks from clipping.
 - Looks: a "Look" picker in the header switches between seven themes matching the Figma design sets (A Studio — default, B Concert Hall, C Daylight, D Neon Stage, E Sheet Music, F Terminal, G Pastel). A theme changes colours, fonts and corner radius of the page and the timeline/preview canvases, is remembered by the app, and never touches projects or packages **[decision]**.
+- Unsaved changes: closing the window asks Save / Don't Save / Cancel; every 30 s unsaved work is copied to a recovery project in the app's data folder (never over the user's file), offered for restore after a crash or forced close, and deleted after Save, Don't Save, New or opening another project.
 - Sound settings for listening in the editor: music volume, a 3-band equaliser (bass 150 Hz shelf, mid 1 kHz, treble 4 kHz shelf, ±12 dB) and click volume, remembered by the app; bass starts at −6 dB. They never change the exported audio **[decision]**.
 - ZIP export with and without audio; export is blocked on any validation error (in particular `E_NOTE_PAST_END`).
 - Opening song packages (ZIP or an installed `CustomSongs/<id>/`) as a new, unsaved project; invalid packages are refused **[decision]**.
@@ -67,6 +68,8 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 ## 5. Mod manager (Stage 3)
 
 - Index: an `index.json` URL (by default a raw file from a GitHub repository); cached in the app data folder with `ETag`, TTL 1 h; offline mode uses the cache.
+- Network limits: every request gives up after 20 s without response headers or new body bytes; bodies are read as streams and cut off at the size the index declares for a package (at most 512 MB) or 8 MB for `index.json`, so a lying or endless server cannot fill the memory. The Mods tab shows download progress with a Cancel button; a cancelled install changes nothing (`E_CANCELLED`).
+- The main process checks every IPC argument at run time (song ids, enums, booleans, project shape, index address); the renderer can set only the index address through settings, folders only through their pickers, and Save without a dialog writes only to a project file the user opened or chose.
 - Search by title, artist, mapper and tags; case-insensitive and ignoring Polish diacritics.
 - Install from the index (download → **package SHA-256 before extraction** → validation → transaction) and from a local ZIP.
 - Update: semver comparison with the index and installing the newer version in a transaction.

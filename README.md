@@ -42,6 +42,8 @@ Progress and test results: [RAPORT.md](RAPORT.md). Problems: [docs/TROUBLESHOOTI
 
 ## Running
 
+Requires Node.js 22.12 or newer (`engines` in package.json). Electron downloads its runtime on first use (`npm start`, `npm run smoke`, `npm run package`), not during `npm install`.
+
 ```powershell
 npm install
 npm start                 # Electron app
@@ -61,11 +63,11 @@ npm run unreal:build -- "D:\Steam\steamapps\common\Maestro" out/mcs_test_001-1.0
 npm run package
 ```
 
-This builds a standalone app in `release\Maestro Custom Songs\`; start it with `Maestro Custom Songs.exe` (Node and npm are not needed to run it). The folder can be copied anywhere as a whole. It is assembled from the Electron runtime already in `node_modules` (Electron's manual distribution layout), so packaging downloads nothing; the exe keeps Electron's default icon. Settings, receipts and backups stay in `%APPDATA%\maestro-custom-songs`, the same as with `npm start`. ffmpeg on PATH is still required for building paks.
+This builds a standalone app in `release\Maestro Custom Songs\` (on a fresh clone it first fetches the Electron runtime with Electron's own installer); start it with `Maestro Custom Songs.exe` (Node and npm are not needed to run it). The folder can be copied anywhere as a whole. It is assembled from the Electron runtime already in `node_modules` (Electron's manual distribution layout), so packaging downloads nothing; the exe keeps Electron's default icon. Settings, receipts and backups stay in `%APPDATA%\maestro-custom-songs`, the same as with `npm start`. ffmpeg on PATH is still required for building paks.
 
 Adapter tests on real game assets: set `MAESTRO_INSTALL_DIR` before `npm test`. Without it those tests are skipped, which is how CI runs.
 
-CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, tests and the desktop build, plus the C# core tests on Windows.
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, tests, the desktop build, `npm run package` and the Electron smoke test (screenshots are uploaded when it fails), plus the C# core tests on Windows.
 
 `npm run pipeline -- --skip-unity` skips Unity. The Unity editor is looked up in `C:\Program Files\Unity\Hub\Editor\<version from ProjectVersion.txt>` or in `UNITY_EXE`. The pipeline copies the Unity project to `%TEMP%\mcs-unity` because deep paths exceed MAX_PATH.
 

@@ -1,13 +1,16 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CustomSongsError } from "../core/errors";
 import { exportPackage, validateProject } from "../core/exporter";
 import { sha256Hex } from "../core/hash";
 import { projectFromPackage } from "../core/importer";
+import { writeFileAtomic } from "../core/fs-atomic";
 import { buildIndex } from "../core/index-builder";
+import * as arg from "../core/ipc-args";
 import { ModManager, SONG_ID_RE } from "../core/manager/modManager";
+import type { NetOptions } from "../core/manager/net";
 import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
 import { makeSineWav } from "../core/wav";
 import { safeUnzip } from "../core/zip";
@@ -28,6 +31,8 @@ let win: BrowserWindow | null = null;
 const allowedAudio = new Set<string>();
 /** Cover images the user picked or that came with an opened project/package. */
 const allowedCover = new Set<string>();
+/** Project files the user opened or chose in a save dialog: Save without a dialog may only write to these. */
+const allowedProjectPaths = new Set<string>();
 
 // ------------------------------------------------------------------ settings
 
@@ -55,9 +60,29 @@ function saveSettings(s: Settings) {
   writeFileSync(settingsPath(), JSON.stringify(s, null, 2));
 }
 
-function manager(): ModManager {
+function manager(net?: NetOptions): ModManager {
   const s = loadSettings();
-  return new ModManager({ songsRoot: s.songsRoot, cacheDir: join(app.getPath("userData"), "index-cache"), indexUrl: s.indexUrl });
+  return new ModManager({ songsRoot: s.songsRoot, cacheDir: join(app.getPath("userData"), "index-cache"), indexUrl: s.indexUrl, net });
+}
+
+/** The network operation the user can cancel from the Mods tab (one at a time). */
+let modsAbort: AbortController | null = null;
+
+/** Cancellation and progress (throttled to ~10 updates a second) for one Mods tab operation. */
+function uiNet(): NetOptions {
+  modsAbort?.abort();
+  const ctl = new AbortController();
+  modsAbort = ctl;
+  let last = 0;
+  return {
+    signal: ctl.signal,
+    onProgress: (received, total) => {
+      const now = Date.now();
+      if (now - last < 100 && received < total) return;
+      last = now;
+      win?.webContents.send("mods:progress", { received, total });
+    },
+  };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -104,6 +129,67 @@ function requireAllowedAudio(p: string): string {
   return abs;
 }
 
+/** Writes a project with audio and cover paths relative to the project file (absolute on another drive). */
+async function writeProjectFile(target: string, project: ProjectFile, audioAbs: string | null): Promise<ProjectFile> {
+  const copy: ProjectFile = JSON.parse(JSON.stringify(project));
+  if (copy.audio && audioAbs) {
+    const abs = requireAllowedAudio(audioAbs);
+    const rel = relative(dirname(target), abs);
+    copy.audio.path = isAbsolute(rel) ? abs : rel; // other drive → keep absolute
+    copy.audio.sha256 = sha256Hex(new Uint8Array(await readFile(abs)));
+  }
+  if (copy.cover) {
+    const abs = requireAllowedCover(copy.cover.path);
+    const rel = relative(dirname(target), abs);
+    copy.cover.path = isAbsolute(rel) ? abs : rel;
+  }
+  await writeFileAtomic(target, serializeProject(copy));
+  return copy;
+}
+
+// ------------------------------------------------------------------ autosave (crash recovery)
+
+function recoveryDir() {
+  return join(app.getPath("userData"), "recovery");
+}
+const recoveryProject = () => join(recoveryDir(), `recovery${PROJECT_EXTENSION}`);
+const recoveryMeta = () => join(recoveryDir(), "recovery.json");
+
+async function clearRecovery(): Promise<void> {
+  await rm(recoveryDir(), { recursive: true, force: true });
+}
+
+ipcMain.handle("project:autosave", (_e, projectArg: unknown, audioAbs: unknown, originalPath: unknown) =>
+  guard(async () => {
+    const project = arg.project(projectArg);
+    const audio = typeof audioAbs === "string" && allowedAudio.has(resolve(audioAbs)) ? audioAbs : null;
+    const copy: ProjectFile = JSON.parse(JSON.stringify(project));
+    if (copy.cover && !allowedCover.has(resolve(copy.cover.path))) copy.cover = null;
+    if (!audio) copy.audio = null;
+    await writeProjectFile(recoveryProject(), copy, audio);
+    const meta = { savedAt: Date.now(), title: String(project.meta?.title ?? ""), originalPath: typeof originalPath === "string" ? originalPath : null };
+    await writeFileAtomic(recoveryMeta(), JSON.stringify(meta));
+    return true as const;
+  }),
+);
+ipcMain.handle("project:clearAutosave", () => guard(async () => { await clearRecovery(); return true as const; }));
+ipcMain.handle("project:recovery", async () => {
+  try {
+    if (!existsSync(recoveryProject())) return null;
+    return JSON.parse(await readFile(recoveryMeta(), "utf8")) as { savedAt: number; title: string; originalPath: string | null };
+  } catch {
+    return null;
+  }
+});
+ipcMain.handle("project:openRecovery", () =>
+  guard(async (): Promise<OpenedProject> => {
+    const o = await openProjectPath(recoveryProject());
+    allowedProjectPaths.delete(resolve(recoveryProject())); // Save must ask where to keep it
+    return { ...o, path: null, source: "unsaved work" };
+  }),
+);
+ipcMain.handle("app:close", () => win?.close());
+
 // ------------------------------------------------------------------ IPC: editor
 
 ipcMain.handle("audio:open", () =>
@@ -144,6 +230,7 @@ async function openPackage(files: Map<string, Uint8Array>, source: string): Prom
 async function openProjectPath(path: string): Promise<OpenedProject> {
   if (path.toLowerCase().endsWith(".zip")) return openPackage(safeUnzip(new Uint8Array(await readFile(path))), basename(path));
   const project = parseProject(await readFile(path, "utf8"));
+  allowedProjectPaths.add(resolve(path));
   let audio: AudioFilePayload | null = null;
   if (project.audio) {
     const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
@@ -180,9 +267,11 @@ ipcMain.handle("project:open", () =>
  * A file dropped on the window. The path comes from the preload's webUtils.getPathForFile, which only
  * resolves files the user really dropped, so the renderer cannot name arbitrary files here.
  */
-ipcMain.handle("drop:open", (_e, path: string, target: "editor" | "mods") =>
+ipcMain.handle("drop:open", (_e, pathArg: unknown, targetArg: unknown) =>
   guard(async (): Promise<DroppedResult> => {
-    if (typeof path !== "string" || !isAbsolute(path) || !existsSync(path)) throw new Error("the dropped item is not a file on this computer");
+    const path = arg.str(pathArg, "path");
+    const target = arg.oneOf(targetArg, "target", ["editor", "mods"] as const);
+    if (!isAbsolute(path) || !existsSync(path)) throw new Error("the dropped item is not a file on this computer");
     const ext = path.toLowerCase().split(".").pop() ?? "";
     if (target === "mods") {
       if (ext !== "zip") throw new Error("drop a song package (.zip) here to install it");
@@ -196,8 +285,9 @@ ipcMain.handle("drop:open", (_e, path: string, target: "editor" | "mods") =>
   }),
 );
 
-ipcMain.handle("index:build", (_e, baseUrl: string) =>
+ipcMain.handle("index:build", (_e, baseUrlArg: unknown) =>
   guard(async () => {
+    const baseUrl = arg.str(baseUrlArg, "download address", 2048);
     const r = await dialog.showOpenDialog(win!, { properties: ["openFile", "multiSelections"], filters: [ZIP_FILTER], title: "Choose the exported song ZIPs to list" });
     if (r.canceled || !r.filePaths.length) return null;
     const files = await Promise.all(r.filePaths.map(async (f) => ({ fileName: basename(f), bytes: new Uint8Array(await readFile(f)) })));
@@ -212,9 +302,9 @@ ipcMain.handle("index:build", (_e, baseUrl: string) =>
 );
 
 // Opens an installed song from CustomSongs/<id>/ (read only: the folder itself is never changed).
-ipcMain.handle("project:openSong", (_e, id: string) =>
+ipcMain.handle("project:openSong", (_e, idArg: unknown) =>
   guard(async () => {
-    if (typeof id !== "string" || !SONG_ID_RE.test(id)) throw new Error("invalid song id");
+    const id = arg.songId(idArg);
     const dir = join(loadSettings().songsRoot, id);
     const files = new Map<string, Uint8Array>();
     for (const name of await readdir(dir)) {
@@ -226,32 +316,33 @@ ipcMain.handle("project:openSong", (_e, id: string) =>
   }),
 );
 
-ipcMain.handle("project:save", (_e, project: ProjectFile, path: string | null, audioAbs: string | null, saveAs: boolean) =>
+ipcMain.handle("project:save", (_e, projectArg: unknown, pathArg: unknown, audioArg: unknown, saveAsArg: unknown) =>
   guard(async () => {
-    let target = path;
+    const project = arg.project(projectArg);
+    const path = arg.optStr(pathArg, "path");
+    const audioAbs = arg.optStr(audioArg, "audio path");
+    const saveAs = arg.bool(saveAsArg, "saveAs");
+    // only a file the user opened or picked before; anything else goes through the save dialog
+    let target = path !== null && allowedProjectPaths.has(resolve(path)) ? resolve(path) : null;
     if (!target || saveAs) {
       const r = await dialog.showSaveDialog(win!, { defaultPath: `${project.meta.id}${PROJECT_EXTENSION}`, filters: [PROJECT_FILTER] });
       if (r.canceled || !r.filePath) return null;
-      target = r.filePath;
+      target = resolve(r.filePath);
+      allowedProjectPaths.add(target);
     }
-    const copy: ProjectFile = JSON.parse(JSON.stringify(project));
-    if (copy.audio && audioAbs) {
-      const abs = requireAllowedAudio(audioAbs);
-      const rel = relative(dirname(target), abs);
-      copy.audio.path = isAbsolute(rel) ? abs : rel; // other drive → keep absolute
-      copy.audio.sha256 = sha256Hex(new Uint8Array(await readFile(abs)));
-    }
-    if (copy.cover) {
-      const abs = requireAllowedCover(copy.cover.path);
-      const rel = relative(dirname(target), abs);
-      copy.cover.path = isAbsolute(rel) ? abs : rel;
-    }
-    await writeFile(target, serializeProject(copy), "utf8");
+    const copy = await writeProjectFile(target, project, audioAbs);
+    await clearRecovery(); // the work is safe on disk now
     return { path: target, project: copy };
   }),
 );
 
-ipcMain.handle("project:validate", (_e, project: ProjectFile) => validateProject(project));
+ipcMain.handle("project:validate", (_e, projectArg: unknown) => {
+  try {
+    return validateProject(arg.project(projectArg));
+  } catch (e) {
+    return [{ code: "E_SCHEMA", path: "project", message: (e as Error).message }];
+  }
+});
 
 ipcMain.handle("cover:open", () =>
   guard(async () => {
@@ -261,8 +352,11 @@ ipcMain.handle("cover:open", () =>
   }),
 );
 
-ipcMain.handle("export:zip", (_e, project: ProjectFile, audioAbs: string, includeAudio: boolean) =>
+ipcMain.handle("export:zip", (_e, projectArg: unknown, audioArg: unknown, includeAudioArg: unknown) =>
   guard(async () => {
+    const project = arg.project(projectArg);
+    const audioAbs = arg.str(audioArg, "audio path");
+    const includeAudio = arg.bool(includeAudioArg, "includeAudio");
     const abs = requireAllowedAudio(audioAbs);
     const audio = new Uint8Array(await readFile(abs));
     const projectForExport: ProjectFile = { ...project, audio: project.audio ? { ...project.audio, path: abs } : null };
@@ -279,8 +373,10 @@ ipcMain.handle("export:zip", (_e, project: ProjectFile, audioAbs: string, includ
 // ------------------------------------------------------------------ IPC: mods
 
 ipcMain.handle("settings:get", () => loadSettings());
-ipcMain.handle("settings:set", (_e, s: Partial<Settings>) => {
-  const next = { ...loadSettings(), ...s };
+// The UI may only change the index address here; folders are set through their own pickers.
+ipcMain.handle("settings:set", (_e, s: unknown) => {
+  if (!s || typeof s !== "object" || Object.keys(s).some((k) => k !== "indexUrl")) throw new Error("invalid request: only indexUrl can be set");
+  const next = { ...loadSettings(), indexUrl: arg.indexUrl((s as { indexUrl?: unknown }).indexUrl ?? "") };
   saveSettings(next);
   return next;
 });
@@ -293,13 +389,19 @@ ipcMain.handle("settings:chooseSongsRoot", () =>
     return next;
   }),
 );
-ipcMain.handle("mods:index", (_e, force: boolean) => guard(() => manager().getIndex({ forceRefresh: force })));
+ipcMain.handle("mods:index", (_e, force: unknown) => guard(() => manager(uiNet()).getIndex({ forceRefresh: force === true })));
+ipcMain.handle("mods:cancel", () => {
+  modsAbort?.abort();
+  modsAbort = null;
+});
 // Read-only: recovery runs at startup and inside each install under the CustomSongs lock (SPEC §5.3),
 // so refreshing the list can never delete the staging folder of an install in progress.
 ipcMain.handle("mods:installed", () => guard(() => manager().listInstalled()));
-ipcMain.handle("mods:install", (_e, id: string, variant: "full" | "noaudio") =>
+ipcMain.handle("mods:install", (_e, idArg: unknown, variantArg: unknown) =>
   guard(async () => {
-    const m = manager();
+    const id = arg.songId(idArg);
+    const variant = arg.oneOf(variantArg, "variant", ["full", "noaudio"] as const);
+    const m = manager(uiNet());
     const { index } = await m.getIndex();
     return m.installFromIndex(index, id, variant);
   }),
@@ -311,28 +413,32 @@ ipcMain.handle("mods:installZip", () =>
     return manager().installFromZipFile(r.filePaths[0]);
   }),
 );
-ipcMain.handle("mods:update", (_e, id: string, pickAudio: boolean) =>
+ipcMain.handle("mods:update", (_e, idArg: unknown, pickAudioArg: unknown) =>
   guard(async () => {
+    const id = arg.songId(idArg);
+    const pickAudio = arg.bool(pickAudioArg, "pickAudio");
     let audioPath: string | undefined;
     if (pickAudio) {
       const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER], title: `Choose audio for updating ${id}` });
       if (r.canceled || !r.filePaths[0]) return null; // cancelled: the installed version stays as it is
       audioPath = r.filePaths[0];
     }
-    const m = manager();
+    const m = manager(uiNet());
     const { index } = await m.getIndex({ forceRefresh: true });
     return (await m.update(index, id, { audioPath })) ?? null;
   }),
 );
-ipcMain.handle("mods:fillAudio", (_e, id: string) =>
+ipcMain.handle("mods:fillAudio", (_e, idArg: unknown) =>
   guard(async () => {
+    const id = arg.songId(idArg);
     const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER] });
     if (r.canceled || !r.filePaths[0]) return null;
     return manager().fillAudio(id, r.filePaths[0]);
   }),
 );
-ipcMain.handle("mods:remove", (_e, id: string) =>
+ipcMain.handle("mods:remove", (_e, idArg: unknown) =>
   guard(async () => {
+    const id = arg.songId(idArg);
     const answer = await dialog.showMessageBox(win!, {
       type: "warning",
       buttons: ["Remove", "Cancel"],
@@ -414,11 +520,28 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  // The renderer blocks unload while the project has unsaved changes; Electron would then silently refuse to close.
+  win.webContents.on("will-prevent-unload", (e) => {
+    const choice = dialog.showMessageBoxSync(win!, {
+      type: "question",
+      buttons: ["Save", "Don't Save", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+      title: "Unsaved changes",
+      message: "Save the changes to this project before closing?",
+      detail: "If you don't save, your changes since the last save are lost.",
+    });
+    if (choice === 1) {
+      void clearRecovery();
+      e.preventDefault(); // ignore the renderer's objection: close now
+    } else if (choice === 0) win!.webContents.send("app:save-and-close");
+  });
   void win.loadFile(join(__dirname, "index.html"));
   if (SMOKE) setTimeout(() => {
     console.error("SMOKE TIMEOUT");
     app.exit(2);
-  }, 30000);
+  }, Number(process.env.MCS_SMOKE_TIMEOUT_MS) || 60_000); // CI runners are slower: they set a longer limit
 }
 
 app.whenReady().then(async () => {

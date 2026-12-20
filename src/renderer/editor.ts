@@ -141,6 +141,7 @@ export class Editor {
       this.engine.buffer = null;
       this.history.clear();
       this.dirty = false;
+      void window.mcs.clearAutosave();
       this.tempoSet = false;
       this.exported = false;
       this.selection.clear();
@@ -167,17 +168,8 @@ export class Editor {
       if (!r.ok) return toast(openError(r), "error");
       if (r.value) await this.applyOpened(r.value);
     };
-    const save = async (saveAs: boolean) => {
-      const r = await window.mcs.saveProject(this.project, this.projectPath, this.audioPath, saveAs);
-      if (!r.ok) return toast(r.error, "error");
-      if (!r.value) return;
-      this.projectPath = r.value.path;
-      if (this.project.audio && r.value.project.audio) this.project.audio.sha256 = r.value.project.audio.sha256;
-      this.dirty = false;
-      toast(`Saved ${r.value.path}`);
-    };
-    $("#btn-save").onclick = () => save(false);
-    $("#btn-saveas").onclick = () => save(true);
+    $("#btn-save").onclick = () => void this.save(false);
+    $("#btn-saveas").onclick = () => void this.save(true);
     $("#btn-play").onclick = () => this.togglePlay();
     $("#btn-stop").onclick = () => {
       this.engine.stop();
@@ -300,6 +292,53 @@ export class Editor {
     await this.applyOpened(r.value);
   }
 
+  /** Saves the project; true when it is on disk (false: cancelled or failed). */
+  async save(saveAs: boolean): Promise<boolean> {
+    const r = await window.mcs.saveProject(this.project, this.projectPath, this.audioPath, saveAs);
+    if (!r.ok) {
+      toast(r.error, "error");
+      return false;
+    }
+    if (!r.value) return false;
+    this.projectPath = r.value.path;
+    if (this.project.audio && r.value.project.audio) this.project.audio.sha256 = r.value.project.audio.sha256;
+    this.dirty = false;
+    this.autosaved = this.project;
+    toast(`Saved ${r.value.path}`);
+    return true;
+  }
+
+  // ------------------------------------------------------------ autosave (crash recovery)
+
+  private autosaved: ProjectFile | null = null;
+
+  /** Every 30 s, a recovery copy of unsaved changes (not the user's project file). */
+  startAutosave(): void {
+    window.setInterval(() => {
+      if (!this.dirty || this.autosaved === this.project) return;
+      this.autosaved = this.project;
+      void window.mcs.autosaveProject(this.project, this.audioPath, this.projectPath);
+    }, 30_000);
+  }
+
+  /** Offers to restore unsaved work left by a crash or forced close. */
+  async offerRecovery(): Promise<void> {
+    const r = await window.mcs.getRecovery();
+    if (!r) return;
+    const when = new Date(r.savedAt).toLocaleString();
+    if (!confirm(`Unsaved work${r.title ? ` on “${r.title}”` : ""} from ${when} was found (the app was closed without saving).\n\nRestore it?`)) {
+      void window.mcs.clearAutosave();
+      return;
+    }
+    const o = await window.mcs.openRecovery();
+    if (!o.ok) return void toast(`Cannot restore: ${o.error}`, "error");
+    await this.applyOpened(o.value);
+    this.dirty = true; // not saved anywhere yet: Save asks where to keep it
+    this.autosaved = this.project;
+    await window.mcs.autosaveProject(this.project, this.audioPath, null); // keep the copy until it is saved
+    toast(r.originalPath ? `Restored unsaved work — it came from ${r.originalPath}; use Save As to replace it` : "Restored unsaved work — use Save to keep it", "warn");
+  }
+
   private async applyOpened(o: OpenedProject): Promise<void> {
     this.engine.stop();
     this.project = o.project;
@@ -313,6 +352,7 @@ export class Editor {
     this.engine.buffer = null;
     this.selection.clear();
     if (this.previewMode) this.togglePreview();
+    await window.mcs.clearAutosave(); // a different project replaces the unsaved one (the user agreed to discard it)
     if (o.project.cover && o.coverDataUrl) this.coverThumbs.set(o.project.cover.path, o.coverDataUrl);
     $("#audio-name").textContent = "no song loaded";
     if (o.audio) {
