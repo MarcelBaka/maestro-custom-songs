@@ -60,6 +60,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Tap tempo (button or T): median of the tap intervals; taps while the song plays also set the grid offset **[decision]**.
 - Game-style preview: gestures fall towards a hit line and the arrow keys are judged (perfect ±50 ms, good ±120 ms); an approximation for checking playability, not the real Maestro view **[decision]**.
 - Cover image (PNG/JPEG) chosen in the editor, packed as `cover.png`/`cover.jpg` (`song.json` `cover`); the `.mcsproj` gains an optional `cover` field — older projects open unchanged **[decision]**.
+- Drag and drop: audio, a song ZIP, a `.mcsproj` or a cover dropped on the editor opens it; a ZIP dropped on the Mods tab is installed like "Install from ZIP". The file path is resolved in the preload from the dropped `File` (Electron `webUtils`), so the renderer cannot name arbitrary files **[decision]**.
 
 ## 5. Mod manager (Stage 3)
 
@@ -69,6 +70,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Update: semver comparison with the index and installing the newer version in a transaction.
 - Adding audio: for a package without audio the user chooses a file; its SHA-256 must equal `audio.sha256`.
 - Removing a song.
+- Sharing: an `index.json` generator builds the index from exported ZIPs and the address they will be downloaded from (`https://`, or `http://` for localhost only); every ZIP is validated like an install, both variants of a song must agree on version and audio hash, only the newest version is listed, and skipped files are reported **[decision]**.
 - The manager changes only folders it installed itself (§5.3); an update must never leave a song without working audio (§5.4).
 - `http://` addresses are allowed only for loopback hosts (test server); otherwise only `https://`.
 

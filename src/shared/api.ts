@@ -60,6 +60,13 @@ export interface OpenedProject {
   coverDataUrl?: string | null;
 }
 
+/** What a file dropped on the window turned into. */
+export type DroppedResult =
+  | { kind: "audio"; audio: AudioFilePayload }
+  | { kind: "project"; opened: OpenedProject }
+  | { kind: "cover"; path: string; dataUrl: string }
+  | { kind: "installed"; id: string; version: string };
+
 export interface McsApi {
   openAudio(): Promise<Result<AudioFilePayload | null>>;
   /** Opens a .mcsproj project or a song package ZIP (a package opens as a new, unsaved project). */
@@ -68,6 +75,10 @@ export interface McsApi {
   openSongInEditor(id: string): Promise<Result<OpenedProject>>;
   /** Picks a PNG/JPEG cover; returns its absolute path and a thumbnail data URL. */
   openCover(): Promise<Result<{ path: string; dataUrl: string } | null>>;
+  /** Handles a file dropped on the window: in the editor audio/ZIP/project/cover, on the Mods tab a ZIP to install. */
+  openDropped(file: File, target: "editor" | "mods"): Promise<Result<DroppedResult>>;
+  /** Builds index.json from exported song ZIPs that will be uploaded to `baseUrl`. */
+  buildSongIndex(baseUrl: string): Promise<Result<{ path: string; songs: number; packages: number; skipped: Array<{ fileName: string; reason: string }> } | null>>;
   saveProject(project: ProjectFile, path: string | null, audioAbsPath: string | null, saveAs: boolean): Promise<Result<{ path: string; project: ProjectFile } | null>>;
   validateProject(project: ProjectFile): Promise<ValidationIssue[]>;
   exportZip(project: ProjectFile, audioAbsPath: string, includeAudio: boolean): Promise<Result<{ path: string; fileName: string; sha256: string } | null>>;

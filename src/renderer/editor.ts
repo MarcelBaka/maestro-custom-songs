@@ -6,7 +6,7 @@ import { TAP_RESET_MS, tapTempo } from "../core/tap-tempo";
 import type { ValidationIssue } from "../core/errors";
 import { newProject, snapLengthMs, snapMs, sortNotes, type ProjectFile } from "../core/project";
 import { ALLOWED_SNAPS, type Note, type Timing } from "../core/types";
-import type { AudioFilePayload, OpenedProject, Result } from "../shared/api";
+import type { AudioFilePayload, DroppedResult, OpenedProject, Result } from "../shared/api";
 import { AudioEngine } from "./audioEngine";
 import { History } from "./history";
 import { $, el, toast } from "./ui";
@@ -240,6 +240,25 @@ export class Editor {
     };
     $<HTMLInputElement>("#diff-level").onchange = (e) =>
       this.edit((p) => (p.difficulties[this.diffIndex]!.level = Number((e.target as HTMLInputElement).value)));
+  }
+
+  /** A file dropped on the editor (resolved by the main process). */
+  async acceptDrop(r: DroppedResult): Promise<void> {
+    if (r.kind === "audio") {
+      try {
+        await this.loadAudio(r.audio);
+        toast(`Imported ${r.audio.name}`);
+      } catch (e) {
+        toast(`Cannot decode audio: ${(e as Error).message}`, "error");
+      }
+    } else if (r.kind === "project") {
+      if (this.dirty && !confirm("Discard unsaved changes?")) return;
+      await this.applyOpened(r.opened);
+    } else if (r.kind === "cover") {
+      this.coverThumbs.set(r.path, r.dataUrl);
+      this.edit((p) => (p.cover = { path: r.path }));
+      toast("Cover set");
+    }
   }
 
   /** Opens an installed song from the Mod Manager as a new, unsaved project. */

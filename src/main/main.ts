@@ -6,11 +6,12 @@ import { CustomSongsError } from "../core/errors";
 import { exportPackage, validateProject } from "../core/exporter";
 import { sha256Hex } from "../core/hash";
 import { projectFromPackage } from "../core/importer";
+import { buildIndex } from "../core/index-builder";
 import { ModManager, SONG_ID_RE } from "../core/manager/modManager";
 import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
 import { makeSineWav } from "../core/wav";
 import { safeUnzip } from "../core/zip";
-import type { AudioFilePayload, OpenedProject, Result, Settings } from "../shared/api";
+import type { AudioFilePayload, DroppedResult, OpenedProject, Result, Settings } from "../shared/api";
 import { registerGameIpc } from "./game-integration";
 
 const SMOKE = process.argv.includes("--smoke-test");
@@ -139,6 +140,31 @@ async function openPackage(files: Map<string, Uint8Array>, source: string): Prom
   return { project: imported.project, path: null, audio, source, warnings: imported.warnings, coverDataUrl };
 }
 
+/** Opens a .mcsproj (audio and cover resolved next to it) or a song package ZIP. */
+async function openProjectPath(path: string): Promise<OpenedProject> {
+  if (path.toLowerCase().endsWith(".zip")) return openPackage(safeUnzip(new Uint8Array(await readFile(path))), basename(path));
+  const project = parseProject(await readFile(path, "utf8"));
+  let audio: AudioFilePayload | null = null;
+  if (project.audio) {
+    const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
+    if (existsSync(abs)) audio = await readAudio(abs);
+  }
+  const warnings: string[] = [];
+  let coverDataUrl: string | null = null;
+  if (project.cover) {
+    const abs = isAbsolute(project.cover.path) ? project.cover.path : resolve(dirname(path), project.cover.path);
+    try {
+      const c = await readCover(abs);
+      project.cover = { path: c.path }; // absolute from here on; Save makes it relative again
+      coverDataUrl = c.dataUrl;
+    } catch {
+      warnings.push(`The cover image ${project.cover.path} was not found — choose it again`);
+      project.cover = null;
+    }
+  }
+  return { project, path, audio, source: basename(path), warnings, coverDataUrl };
+}
+
 ipcMain.handle("project:open", () =>
   guard(async (): Promise<OpenedProject | null> => {
     const r = await dialog.showOpenDialog(win!, {
@@ -146,28 +172,42 @@ ipcMain.handle("project:open", () =>
       filters: [{ name: "Project or song package", extensions: [PROJECT_EXTENSION.slice(1), "zip"] }, PROJECT_FILTER, ZIP_FILTER],
     });
     if (r.canceled || !r.filePaths[0]) return null;
-    const path = r.filePaths[0];
-    if (path.toLowerCase().endsWith(".zip")) return openPackage(safeUnzip(new Uint8Array(await readFile(path))), basename(path));
-    const project = parseProject(await readFile(path, "utf8"));
-    let audio: AudioFilePayload | null = null;
-    if (project.audio) {
-      const abs = isAbsolute(project.audio.path) ? project.audio.path : resolve(dirname(path), project.audio.path);
-      if (existsSync(abs)) audio = await readAudio(abs);
+    return openProjectPath(r.filePaths[0]);
+  }),
+);
+
+/**
+ * A file dropped on the window. The path comes from the preload's webUtils.getPathForFile, which only
+ * resolves files the user really dropped, so the renderer cannot name arbitrary files here.
+ */
+ipcMain.handle("drop:open", (_e, path: string, target: "editor" | "mods") =>
+  guard(async (): Promise<DroppedResult> => {
+    if (typeof path !== "string" || !isAbsolute(path) || !existsSync(path)) throw new Error("the dropped item is not a file on this computer");
+    const ext = path.toLowerCase().split(".").pop() ?? "";
+    if (target === "mods") {
+      if (ext !== "zip") throw new Error("drop a song package (.zip) here to install it");
+      const r = await manager().installFromZipFile(path);
+      return { kind: "installed", id: r.id, version: r.version };
     }
-    const warnings: string[] = [];
-    let coverDataUrl: string | null = null;
-    if (project.cover) {
-      const abs = isAbsolute(project.cover.path) ? project.cover.path : resolve(dirname(path), project.cover.path);
-      try {
-        const c = await readCover(abs);
-        project.cover = { path: c.path }; // absolute from here on; Save makes it relative again
-        coverDataUrl = c.dataUrl;
-      } catch {
-        warnings.push(`The cover image ${project.cover.path} was not found — choose it again`);
-        project.cover = null;
-      }
-    }
-    return { project, path, audio, source: basename(path), warnings, coverDataUrl };
+    if (["ogg", "mp3", "wav"].includes(ext)) return { kind: "audio", audio: await readAudio(path) };
+    if (["png", "jpg", "jpeg"].includes(ext)) return { kind: "cover", ...(await readCover(path)) };
+    if (ext === "zip" || `.${ext}` === PROJECT_EXTENSION) return { kind: "project", opened: await openProjectPath(path) };
+    throw new Error("drop audio (OGG, MP3, WAV), a song package (.zip), a project (.mcsproj) or a cover image (PNG, JPEG)");
+  }),
+);
+
+ipcMain.handle("index:build", (_e, baseUrl: string) =>
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile", "multiSelections"], filters: [ZIP_FILTER], title: "Choose the exported song ZIPs to list" });
+    if (r.canceled || !r.filePaths.length) return null;
+    const files = await Promise.all(r.filePaths.map(async (f) => ({ fileName: basename(f), bytes: new Uint8Array(await readFile(f)) })));
+    const built = buildIndex(files, baseUrl, sha256Hex); // throws on a bad address
+    if (!built.index.songs.length) throw new Error(`no valid song packages: ${built.skipped.map((x) => `${x.fileName} (${x.reason})`).join("; ")}`);
+    const out = await dialog.showSaveDialog(win!, { defaultPath: join(dirname(r.filePaths[0]!), "index.json"), filters: [{ name: "Song index", extensions: ["json"] }] });
+    if (out.canceled || !out.filePath) return null;
+    await writeFile(out.filePath, JSON.stringify(built.index, null, 2) + "\n", "utf8");
+    shell.showItemInFolder(out.filePath);
+    return { path: out.filePath, songs: built.index.songs.length, packages: built.index.songs.reduce((n, x) => n + x.packages.length, 0), skipped: built.skipped };
   }),
 );
 

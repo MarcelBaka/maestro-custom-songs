@@ -24,6 +24,7 @@ export class ModsView {
         await this.loadInstalled();
       }
     };
+    $("#btn-build-index").onclick = () => void this.buildIndex();
     $("#btn-save-index-url").onclick = async () => {
       await window.mcs.setSettings({ indexUrl: $<HTMLInputElement>("#index-url").value.trim() });
       await this.loadIndex(true);
@@ -59,6 +60,23 @@ export class ModsView {
     this.installed = r.value;
     this.renderInstalled();
     this.renderIndex();
+  }
+
+  /** A song ZIP dropped on the Mods tab: installed like "Install from ZIP…". */
+  async installDropped(file: File): Promise<void> {
+    await this.run(() => window.mcs.openDropped(file, "mods"), `Installed ${file.name}`);
+  }
+
+  private async buildIndex(): Promise<void> {
+    const base = $<HTMLInputElement>("#share-base").value.trim();
+    if (!base) return toast("Enter the address where the ZIPs will be downloaded from", "warn");
+    const r = await window.mcs.buildSongIndex(base);
+    if (!r.ok) return toast(r.error, "error");
+    if (!r.value) return;
+    const v = r.value;
+    $("#share-result").textContent = `Saved ${v.path} — ${v.songs} song${v.songs === 1 ? "" : "s"}, ${v.packages} package${v.packages === 1 ? "" : "s"}`;
+    $("#share-skipped").replaceChildren(...v.skipped.map((x) => el("li", {}, `Left out ${x.fileName}: ${x.reason}`)));
+    toast(`index.json created with ${v.songs} song${v.songs === 1 ? "" : "s"} — upload it next to the ZIPs`);
   }
 
   private async run<T>(fn: () => Promise<Result<T>>, okMsg: string): Promise<void> {
