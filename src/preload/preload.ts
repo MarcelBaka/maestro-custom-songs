@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { McsApi } from "../shared/api";
 
 const call = (ch: string) => (...args: unknown[]) => ipcRenderer.invoke(ch, ...args);
@@ -7,6 +7,14 @@ const api: McsApi = {
   openAudio: call("audio:open") as McsApi["openAudio"],
   openProject: call("project:open") as McsApi["openProject"],
   openSongInEditor: call("project:openSong") as McsApi["openSongInEditor"],
+  openCover: call("cover:open") as McsApi["openCover"],
+  // the path is resolved here, from a File the user really dropped; the renderer cannot pass a path itself
+  openDropped: (file, target) => {
+    const path = webUtils.getPathForFile(file);
+    if (!path) return Promise.resolve({ ok: false as const, error: "this item cannot be opened (drop a file from a folder)" });
+    return ipcRenderer.invoke("drop:open", path, target);
+  },
+  buildSongIndex: call("index:build") as McsApi["buildSongIndex"],
   saveProject: call("project:save") as McsApi["saveProject"],
   validateProject: call("project:validate") as McsApi["validateProject"],
   exportZip: call("export:zip") as McsApi["exportZip"],

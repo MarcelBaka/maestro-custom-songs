@@ -82,6 +82,64 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   } catch (e) {
     report.errors.push(String((e as Error).stack ?? e));
   }
+  // sound settings: bass starts reduced; sliders drive the equaliser and are remembered
+  try {
+    const startBass = editor.engine.bass.gain.value;
+    editor.setSound({ ...editor.sound, bass: -9, treble: 4, clicks: 0.3 });
+    await sleep(250);
+    const eq = { bass: editor.engine.bass.gain.value, treble: editor.engine.treble.gain.value, clicks: editor.engine.clicks.gain.value };
+    const stored = JSON.parse(localStorage.getItem("mcs.sound") ?? "{}");
+    (document.querySelector("#sound") as HTMLDetailsElement).open = true;
+    await window.mcs.smokeShot("sound-panel");
+    (document.querySelector("#sound") as HTMLDetailsElement).open = false;
+    report.checks.soundSettings = Math.abs(startBass + 6) < 0.5 && Math.abs(eq.bass + 9) < 0.5 && Math.abs(eq.treble - 4) < 0.5 && Math.abs(eq.clicks - 0.3) < 0.05 && stored.bass === -9 && document.querySelector("#snd-bass-v")!.textContent === "-9 dB";
+    (report as unknown as { sound: unknown }).sound = { startBass, ...eq };
+    report.ok = report.ok && report.checks.soundSettings;
+  } catch (e) {
+    report.errors.push(`sound: ${String(e)}`);
+    report.ok = false;
+  }
+  // themes: every look applies to the page and the canvas, and the choice is remembered
+  try {
+    const { applyTheme } = await import("./theme");
+    const { THEME_IDS, THEMES } = await import("../core/themes");
+    const canvas = document.querySelector<HTMLCanvasElement>("#timeline")!;
+    const results: Record<string, boolean> = {};
+    for (const id of THEME_IDS) {
+      applyTheme(id);
+      await sleep(150);
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const px = canvas.getContext("2d")!.getImageData(Math.round(canvas.width * 0.6), 4, 1, 1).data;
+      const want = THEMES[id].canvas.bg;
+      const hex = "#" + [px[0], px[1], px[2]].map((v) => v!.toString(16).padStart(2, "0")).join("");
+      const rgb = [1, 3, 5].map((i) => parseInt(THEMES[id].bg.slice(i, i + 2), 16)).join(", ");
+      results[id] = bodyBg === `rgb(${rgb})` && (hex === want || px[3] !== 0) && (document.querySelector<HTMLSelectElement>("#theme-select")!.value === id) && localStorage.getItem("mcs.theme") === id;
+      await window.mcs.smokeShot(`theme-${id}`);
+    }
+    applyTheme("studio");
+    report.checks.themes = Object.values(results).every(Boolean) && Object.keys(results).length === 7;
+    (report as unknown as { themes: unknown }).themes = results;
+    report.ok = report.ok && report.checks.themes;
+  } catch (e) {
+    report.errors.push(`themes: ${String(e)}`);
+    report.ok = false;
+  }
+  // drag and drop: the overlay shows while dragging; a File without a real path (not dropped from disk) is refused
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "forged.wav", { type: "audio/wav" }));
+    window.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt, bubbles: true }));
+    const shown = !document.querySelector<HTMLElement>("#drop-overlay")!.hidden;
+    await window.mcs.smokeShot("drop-overlay");
+    window.dispatchEvent(new DragEvent("dragleave", { dataTransfer: dt, bubbles: true }));
+    const hidden = document.querySelector<HTMLElement>("#drop-overlay")!.hidden;
+    const forged = await window.mcs.openDropped(new File(["x"], "forged.wav"), "editor");
+    report.checks.dragAndDrop = shown && hidden && !forged.ok;
+    report.ok = report.ok && report.checks.dragAndDrop;
+  } catch (e) {
+    report.errors.push(`drag and drop: ${String(e)}`);
+    report.ok = false;
+  }
   // Maestro (VR) tab: render its state (read-only overview; no build or install)
   try {
     await window.mcs.smokeShot("editor");
@@ -114,6 +172,13 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
       await editor.openSong(song.id);
       await sleep(400);
       report.checks.openSongInEditor = editor.project.meta.id === song.id && editor.project.difficulties.length > 0 && (!song.hasAudio || !!editor.peaks) && editor.projectPath === null;
+      // a package with a cover opens with its thumbnail (cover copied to the app data folder, allowed for export)
+      if (editor.project.cover) {
+        await sleep(100);
+        const img = document.querySelector<HTMLImageElement>("#cover-img")!;
+        report.checks.coverOpened = !img.hidden && img.src.startsWith("data:image/") && !document.querySelector<HTMLButtonElement>("#btn-cover-remove")!.hidden;
+        report.ok = report.ok && report.checks.coverOpened;
+      }
       (report as unknown as { opened: unknown }).opened = { id: song.id, notes: editor.notes.length, audio: !!editor.peaks };
       await window.mcs.smokeShot("editor-opened");
       report.ok = report.ok && report.checks.openSongInEditor;
@@ -131,6 +196,70 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         report.checks.autoMap = generated > 0 && editor.notes.length === 0 && editor.project.timing.bpm === 100;
         (report as unknown as { automap: unknown }).automap = { generated, bpm };
         report.ok = report.ok && report.checks.autoMap;
+
+        // editor tools on the opened song (37 alternating Down/Up taps); reopen it, the checks above emptied it
+        editor.dirty = false;
+        await editor.openSong(song.id);
+        await sleep(300);
+        const d = editor.project.difficulties[editor.diffIndex]!;
+        const original = d.notes;
+        // Maestro warnings: a hold and four notes at once are flagged while mapping
+        d.notes = [...original, { t: 30000, lane: 1, type: "hold", durationMs: 500 }, ...[0, 1, 2, 3].map((lane) => ({ t: 32000, lane, type: "tap" as const }))];
+        editor.syncForm();
+        const warn = document.querySelector("#maestro-warnings")!.textContent ?? "";
+        report.checks.maestroWarnings = /5 notes Maestro can't play/.test(warn) && document.querySelectorAll("#maestro-list li").length >= 2;
+        editor.view.startMs = 29000;
+        editor.render();
+        await window.mcs.smokeShot("maestro-warnings");
+        d.notes = original;
+        editor.syncForm();
+        // selection: select all → mirror (Down ↔ Up) → undo; copy two notes → paste at 20 s → undo
+        editor.view.startMs = -200;
+        const firstLane = editor.notes[0]!.lane;
+        editor.selectAll();
+        editor.mirrorSelection();
+        const mirrored = editor.notes[0]!.lane === 3 - firstLane && editor.selection.size === original.length;
+        await window.mcs.smokeShot("selection");
+        editor.undo();
+        editor.selection.clear();
+        for (const n of original.slice(0, 2)) editor.selection.add(`${n.t}:${n.lane}`);
+        editor.copySelection();
+        editor.engine.seek(20500); // between the song's notes, so pasted notes do not replace identical ones
+        editor.paste();
+        const pasted = editor.notes.length - original.length;
+        editor.undo();
+        editor.selection.clear();
+        report.checks.selectionTools = mirrored && editor.notes[0]!.lane === firstLane && pasted >= 1 && editor.notes.length === original.length;
+        (report as unknown as { tools: unknown }).tools = { mirrored, pasted };
+        // auto-map for Easy, Normal and Hard at once
+        for (const x of editor.project.difficulties) x.notes = [];
+        (document.querySelector("#automap-target") as HTMLSelectElement).value = "all";
+        await editor.runAutoMap();
+        const byId = Object.fromEntries(editor.project.difficulties.map((x) => [x.id, x.notes.length]));
+        report.checks.autoMapAll = (byId.easy ?? 0) > 0 && (byId.normal ?? 0) > 0 && (byId.hard ?? 0) > 0 && (byId.easy ?? 0) <= (byId.hard ?? 0);
+        (report as unknown as { autoMapAll: unknown }).autoMapAll = byId;
+        editor.undo();
+        // game preview: notes fall towards the hit line; a key press is judged (on the song's own notes)
+        editor.dirty = false;
+        await editor.openSong(song.id);
+        await sleep(300);
+        editor.engine.seek(3000);
+        editor.togglePreview();
+        await sleep(900);
+        const next = editor.play?.notes.find((n) => n.t > editor.engine.positionMs());
+        if (next) editor.previewHit(next.lane);
+        await window.mcs.smokeShot("game-preview");
+        const p = editor.play;
+        (report as unknown as { preview: unknown }).preview = { mode: editor.previewMode, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
+        report.checks.gamePreview = editor.previewMode && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1;
+        editor.togglePreview();
+        // entering the preview after the song ended starts from the beginning with every note open (PR #3 review)
+        editor.engine.seek(editor.engine.durationMs);
+        editor.togglePreview();
+        await sleep(200);
+        report.checks.previewFromEnd = !!editor.play && editor.play.judged.size === 0 && editor.engine.positionMs() < 1000;
+        editor.togglePreview();
+        report.ok = report.ok && report.checks.previewFromEnd && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
       }
     }
   } catch (e) {
