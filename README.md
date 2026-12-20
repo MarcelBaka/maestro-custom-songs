@@ -2,6 +2,14 @@
 
 A beatmap editor, mod manager and reference runtime for custom songs in Maestro. Specification: [SPEC.md](SPEC.md).
 
+![Beatmap editor playing a song: waveform, orchestra row, both-hands and low notes](docs/media/editor.gif)
+
+| Game preview | Mod Manager | Light theme |
+|---|---|---|
+| ![Game preview](docs/media/game-preview.gif) | ![Mod Manager](docs/media/mod-manager.png) | ![Editor in the Pastel theme](docs/media/editor-light-theme.png) |
+
+Download the Windows installer from [Releases](https://github.com/MarcelBaka/maestro-custom-songs/releases/latest).
+
 ## Game integration status
 
 The Maestro build we examined (Steam app 2701700, build **27226664**) runs on **Unreal Engine 4.27** (PCVR). Details are in [docs/unreal-probe-report.md](docs/unreal-probe-report.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
