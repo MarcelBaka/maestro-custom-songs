@@ -6,6 +6,7 @@ import { CustomSongsError } from "../core/errors";
 import { exportPackage, validateProject } from "../core/exporter";
 import { sha256Hex } from "../core/hash";
 import { projectFromPackage } from "../core/importer";
+import { writeFileAtomic } from "../core/fs-atomic";
 import { buildIndex } from "../core/index-builder";
 import * as arg from "../core/ipc-args";
 import { ModManager, SONG_ID_RE } from "../core/manager/modManager";
@@ -142,8 +143,7 @@ async function writeProjectFile(target: string, project: ProjectFile, audioAbs: 
     const rel = relative(dirname(target), abs);
     copy.cover.path = isAbsolute(rel) ? abs : rel;
   }
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, serializeProject(copy), "utf8");
+  await writeFileAtomic(target, serializeProject(copy));
   return copy;
 }
 
@@ -168,7 +168,7 @@ ipcMain.handle("project:autosave", (_e, projectArg: unknown, audioAbs: unknown, 
     if (!audio) copy.audio = null;
     await writeProjectFile(recoveryProject(), copy, audio);
     const meta = { savedAt: Date.now(), title: String(project.meta?.title ?? ""), originalPath: typeof originalPath === "string" ? originalPath : null };
-    await writeFile(recoveryMeta(), JSON.stringify(meta));
+    await writeFileAtomic(recoveryMeta(), JSON.stringify(meta));
     return true as const;
   }),
 );

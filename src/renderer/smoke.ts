@@ -124,6 +124,9 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
     report.errors.push(`themes: ${String(e)}`);
     report.ok = false;
   }
+  // hidden toolbars really disappear (.toolbar sets display: flex, which used to beat the hidden attribute)
+  report.checks.hiddenRespected = getComputedStyle(document.querySelector("#mods-progress")!).display === "none";
+  report.ok = report.ok && report.checks.hiddenRespected;
   // drag and drop: the overlay shows while dragging; a File without a real path (not dropped from disk) is refused
   try {
     const dt = new DataTransfer();
