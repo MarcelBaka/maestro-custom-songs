@@ -51,6 +51,16 @@ So 40 = far left, 65 = left, 90 = centre, 115 = centre-right, 140 = right, 165 =
 
 A beat and an instrument name: Trumpet (1 644), FrenchHorn, Tutti, Violin2, Brass, Choir_Tutti, Woodwinds, Violins, Violin1, Flute, Cymbals, Trombone, Timpani, Viola, Strings, Oboe, Choir_Center/Left/Right, Bassoon, Clarinette, Saxophone, Percussions, Drum, Piano, DoubleBass, Picolo, Xylophone, ViolinSolo, CelloSolo and others — 22 704 cues in total.
 
+In the game this is the **circle**: a large ring closes on a small one over the musicians in about a second, and the player points at them when the rings meet. Confirmed on 2026-12-21 by comparing a public gameplay video of "O Fortuna" (Hard) with that chart: rings closed at the cue times.
+
+## 5. How the lists fit together (178 distinct VR scores, 2026-12-21)
+
+- A long line runs beside the gestures: its section is 50 (4 117) or 25 (1 437) to the left of the active one, on the same section only 439 times of 6 168; then there are gestures on only 3 % of its beats (elsewhere 62 %).
+- Long lines never overlap, and none of 11 468 cues comes during one.
+- Never two cues at once, and no cue before the first gesture.
+- Cues per minute, median: 12 (Easy), 14, 19, 22 (Expert). Lines per minute rise from about 2 (Easy, mostly crescendo) to about 17 (Expert).
+- Colours: Sustain yellow, Contain blue; Low gestures are small blue notes.
+
 ## What our format and generator cover (since 2026-12-20, approved by the user)
 
 | Game element | Beatmap (optional fields, SPEC §2.1) | Generator |
@@ -61,7 +71,7 @@ A beat and an instrument name: Trumpet (1 644), FrenchHorn, Tutti, Violin2, Bras
 | Low | `low: true` | yes, `TokenType` Low |
 | Dynamics (hold, release, hold low, louder, quieter) | `dynamics[]` | yes, `ScoreDynamics` |
 | Section / side | `sides[]` | yes, `ScoreInstruments` (VR and flat screen) |
-| Cues | — | left empty |
+| Cues | `cues[]` (since 2026-12-21) | yes, `ScoreCues`, 19 instruments of the template's orchestra |
 
 Built and validated offline against the installed game; not yet seen in a headset.
 
@@ -69,4 +79,4 @@ Hand: the game does not care which hand makes a gesture (user, 2026-12-20), so t
 
 ## Opening the game's songs in the editor
 
-**Maestro songs…** in the editor reads a song straight from the installed game (`unreal-adapter/src/game-chart-reader.ts`) and turns its four charts back into beatmaps: tokens → lanes (a repeated direction → `accent`, a Low beat → `low`), `ScoreInstruments` → `sides`, `ScoreDynamics` → `dynamics`, and the song's own Ogg audio for listening. All 45 songs of build 27226664 read, validate and convert back without an error (56 566 notes; 11 815 instrument cues are not part of the format). The result is a study copy that cannot be exported (`maestro-original` tag), so nothing of the game is ever packaged or shared.
+**Maestro songs…** in the editor reads a song straight from the installed game (`unreal-adapter/src/game-chart-reader.ts`) and turns its four charts back into beatmaps: tokens → lanes (a repeated direction → `accent`, a Low beat → `low`), `ScoreInstruments` → `sides`, `ScoreDynamics` → `dynamics`, and the song's own Ogg audio for listening. All 45 songs of build 27226664 read, validate and convert back without an error (56 566 notes; cues for musicians outside our list are counted, not shown; small blue Low notes are left out by the editor). The result is a study copy that cannot be exported (`maestro-original` tag), so nothing of the game is ever packaged or shared.

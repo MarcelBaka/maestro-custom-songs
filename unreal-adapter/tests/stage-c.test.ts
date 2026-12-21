@@ -29,6 +29,10 @@ describe("stage C without the game", () => {
     expect(assetNameFor("mcs_test_001")).toBe("MCS_mcs_test_001");
     expect(assetNameFor("my.song-v2")).toBe("MCS_my_song_v2");
     expect(() => assetNameFor("a")).toThrow(GeneratorError);
+    // regression: "…_2020" is (name, number) for the game, so the song never showed up in the menu
+    expect(assetNameFor("fly-me-to-the-moon-2020")).toBe("MCS_fly_me_to_the_moon_2020_s");
+    expect(assetNameFor("take_0")).toBe("MCS_take_0_s");
+    expect(assetNameFor("song2020")).toBe("MCS_song2020");
   });
 });
 
@@ -78,6 +82,30 @@ describe.skipIf(!canBuild)("stage C against the local game install (MAESTRO_INST
     const v = validatePak(bad, new GameAssets(pakDir()), profile, r.catalog.added);
     expect(v.ok).toBe(false);
     expect(v.errors.join("\n")).toMatch(/outside the mod root/);
+  });
+
+  it("the sound cue's hard references name our own wave, and the validator rejects a dangling one", () => {
+    // regression (VR tests 2026-12-20/21): the import kept the template's object name, so every song was silent
+    const dir = tempDir("mcs-stagec-");
+    const r = buildCustomSongsPak({ pakDir: pakDir(), songSources: [songZip(dir, "song-2020", notes)], profile, outDir: dir });
+    const idx = readPakIndex(r.pakPath);
+    const ua = idx.entries.find((e) => /\/Cue_MCS_song_2020_s\.uasset$/.test(e.path))!.path, ux = ua.replace(".uasset", ".uexp");
+    const get = (p: string) => readPakFile(idx, idx.entries.find((e) => e.path === p)!);
+    const m = parsePackage(get(ua), get(ux));
+    const waves = m.imports.filter((i) => i.className === "SoundWave");
+    expect(waves.map((i) => i.objectName)).toEqual(["SW_MCS_song_2020_s", "SW_MCS_song_2020_s"]);
+    for (const e of m.exports.filter((x) => x.objectName.startsWith("SoundNodeWavePlayer"))) {
+      const tail = (e.data as { tail: Buffer }).tail;
+      expect(m.imports[-tail.readInt32LE(tail.length - 4) - 1]!.objectName).toBe("SW_MCS_song_2020_s");
+    }
+    expect(validatePak(r.pakPath, new GameAssets(pakDir()), profile, r.catalog.added).errors).toEqual([]);
+
+    waves[0]!.objectName = "Dvorak_FromTheNewWorld";
+    const out = serializePackage(m);
+    const files = idx.entries.map((e) => ({ path: e.path, data: e.path === ua ? out.uasset : e.path === ux ? out.uexp : readPakFile(idx, e) }));
+    const bad = join(dir, "bad.pak");
+    writeFileSync(bad, buildPak(files, { pakFileName: "bad.pak" }));
+    expect(validatePak(bad, new GameAssets(pakDir()), profile, r.catalog.added).errors.join("\n")).toMatch(/imports Dvorak_FromTheNewWorld, which is not in/);
   });
 
   it("the validator catches a catalog overlay that drops an official track", () => {

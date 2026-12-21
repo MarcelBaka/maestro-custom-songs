@@ -137,7 +137,7 @@ file(
   { audioDurationMs: 2000 },
 );
 
-// --- optional game elements (accents, low, diagonals, sides, dynamics)
+// --- optional game elements (accents, low, diagonals, sides, dynamics, cues)
 file(
   "beatmap-game-elements-valid",
   "beatmap",
@@ -151,6 +151,7 @@ file(
     ],
     sides: [{ t: 0, side: 90 }, { t: 800, side: 40 }],
     dynamics: [{ t: 200, endT: 700, kind: "sustain" }, { t: 700, endT: 700, kind: "cut", side: 90 }, { t: 1000, endT: 1500, kind: "contain", side: 140 }],
+    cues: [{ t: 100, instrument: "tutti" }, { t: 900, instrument: "doubleBass" }],
   },
   true,
   [],
@@ -162,6 +163,9 @@ file("beatmap-bad-side", "beatmap", { ...clone(beatmap), sides: [{ t: 0, side: 1
 file("beatmap-bad-dynamics-kind", "beatmap", { ...clone(beatmap), dynamics: [{ t: 0, endT: 10, kind: "fermata" }] }, false, ["E_SCHEMA"]);
 file("beatmap-sides-unsorted", "beatmap", { ...clone(beatmap), sides: [{ t: 500, side: 90 }, { t: 500, side: 40 }] }, false, ["E_NOTES_UNSORTED"]);
 file("beatmap-dynamics-backwards", "beatmap", { ...clone(beatmap), dynamics: [{ t: 500, endT: 400, kind: "sustain" }] }, false, ["E_HOLD_DURATION"]);
+file("beatmap-bad-cue-instrument", "beatmap", { ...clone(beatmap), cues: [{ t: 0, instrument: "banjo" }] }, false, ["E_SCHEMA"]);
+file("beatmap-cues-unsorted", "beatmap", { ...clone(beatmap), cues: [{ t: 500, instrument: "horn" }, { t: 500, instrument: "flute" }] }, false, ["E_NOTES_UNSORTED"]);
+file("beatmap-cue-past-end", "beatmap", { ...clone(beatmap), cues: [{ t: 2500, instrument: "horn" }] }, false, ["E_NOTE_PAST_END"], { audioDurationMs: 2000 });
 file("beatmap-dynamics-past-end", "beatmap", { ...clone(beatmap), dynamics: [{ t: 1500, endT: 2500, kind: "contain" }] }, false, ["E_NOTE_PAST_END"], { audioDurationMs: 2000 });
 
 // --- index.json

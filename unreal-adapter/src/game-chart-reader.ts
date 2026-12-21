@@ -4,7 +4,8 @@
  * the game's own chart and audio, which belong to the game's makers, and must never be exported or shared
  * (the exporter refuses projects tagged MAESTRO_ORIGINAL_TAG).
  */
-import { DYNAMICS_KINDS, SIDES, type Beatmap, type Dynamics, type DynamicsKind, type Note, type Side, type SideChange } from "../../src/core/types";
+import { sortCues } from "../../src/core/beatmap-io";
+import { DYNAMICS_KINDS, SIDES, type Beatmap, type Cue, type CueInstrument, type Dynamics, type DynamicsKind, type Note, type Side, type SideChange } from "../../src/core/types";
 import { GAME_SLOTS, type GameSlot } from "./asset-generator";
 import { GameAssets, packageOf } from "./game-assets";
 import type { GestureProfile } from "./gesture-mapper";
@@ -31,7 +32,7 @@ export interface GameSongEntry {
 export interface GameChart {
   slot: GameSlot;
   beatmap: Beatmap;
-  /** Instrument cues and Fermata dynamics have no place in our format; they are counted, not dropped silently. */
+  /** Cues for instruments outside our list (choirs, soloists, percussion) and Fermata dynamics have no place in our format; they are counted, not dropped silently. */
   skipped: { cues: number; fermata: number };
 }
 
@@ -239,14 +240,24 @@ export function scoreToBeatmap(ps: Property[], profile: GestureProfile): GameCha
     dynamics.push({ t, endT, kind, ...(side ? { side } : {}) });
   }
   dynamics.sort((a, b) => a.t - b.t || a.endT - b.endT);
-  const cues = get(ps, "ScoreCues");
+  const cueByName = new Map(Object.entries(profile.cueInstruments).map(([ours, game]) => [game as string, ours as CueInstrument]));
+  const cues: Cue[] = [];
+  let otherCues = 0;
+  const sc = get(ps, "ScoreCues");
+  if (sc?.kind === "array") for (const it of sc.items) {
+    const ins = field(it, "Instrument");
+    const instrument = ins?.kind === "name" ? cueByName.get(ins.value) : undefined;
+    if (instrument) cues.push({ t: ms(num(field(it, "BeatIndex"))), instrument });
+    else otherCues++;
+  }
   return {
     formatVersion: 1,
     timing: { bpm, offsetMs, snap: 4 },
     notes,
     ...(sides.length ? { sides } : {}),
     ...(dynamics.length ? { dynamics } : {}),
-    skipped: { cues: cues?.kind === "array" ? cues.items.length : 0, fermata },
+    ...(cues.length ? { cues: sortCues(cues) } : {}),
+    skipped: { cues: otherCues, fermata },
   };
 }
 

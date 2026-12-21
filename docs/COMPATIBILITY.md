@@ -4,7 +4,7 @@
 
 | Steam build | EXE SHA-256 | Engine | Gesture profile | Status |
 |---|---|---|---|---|
-| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **IN_GAME_PARTIAL** (headset test 2026-12-20) — the song is listed and plays, gestures on time; **own audio not heard**, rollback not checked |
+| 27226664 (EXE 2026-12-02) | `da03c16110900eff4c988019989555074860487d6ee0ddda64d3d56e9d816839` | UE 4.27 (patch unknown; assets saved unversioned) | `maestro-27226664-v2` (tokens confirmed in game data) | **IN_GAME_PARTIAL** (headset tests 2026-12-20 and 2026-12-21) — the song is listed and plays with its own audio, gestures on time; cues and rollback not checked |
 | build from 2026-08-10 (described by ScarVite/Maestro-Mods) | unknown | UE 4.27.2 | — | unsupported: no local measurement |
 
 Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows removing the mod. After a game update:
@@ -31,7 +31,8 @@ Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows
 | `accent: 2/3` | `TokenType` Accent(2), token repeated | several notes at once are also an Accent beat |
 | `low: true` | `TokenType` Low(1) | alone on its beat |
 | `sides[]` | `ScoreInstruments` `Score_400_<side>` / `Score_Flat_<75,105,135>` | flat-screen pairing from the game's VR/flat chart pairs |
-| `dynamics[]` | `ScoreDynamics` (Sustain, Cut, Contain, Crescendo, Decrescendo), no musician list | `ScoreCues` (pointing at an instrument) are not in the format and stay empty |
+| `dynamics[]` | `ScoreDynamics` (Sustain, Cut, Contain, Crescendo, Decrescendo), no musician list | long lines; the game puts them beside the notes |
+| `cues[]` | `ScoreCues` (beat, instrument name), VR and flat screen | 19 instruments: those the game cues in the template's orchestra; not yet seen in a headset |
 | `type: hold` | **not supported** | the game has no "hold" gesture; holding is section dynamics — use `dynamics` (sustain) instead |
 | up to 3 gestures at once (accents count 2–3) | 1 `ScoreBeat` with 1–3 tokens | more → error |
 | difficulties (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sorted by `level`; missing slots share the map of the neighbouring difficulty |

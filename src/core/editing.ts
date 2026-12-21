@@ -86,16 +86,29 @@ export function pasteNotes(notes: Note[], clip: Note[], atMs: number, durationMs
   return { notes: out, keys };
 }
 
-export type NoteStyle = "normal" | "accent2" | "accent3" | "low";
+export type NoteStyle = "normal" | "accent2" | "accent3";
 
-/** Sets how the selected notes are conducted: normal, both hands (×2, ×3) or low. Holds stay as they are. */
+/** Sets how the selected notes are conducted: normal or both hands (×2, ×3). Holds stay as they are. */
 export function styleNotes(notes: Note[], keys: Set<string>, style: NoteStyle): Note[] {
   return notes.map((n) => {
     if (!keys.has(noteKey(n))) return n;
     const { accent: _a, low: _l, ...base } = n;
     if (style === "accent2") return { ...base, accent: 2 };
     if (style === "accent3") return { ...base, accent: 3 };
-    if (style === "low") return { ...base, low: true };
     return base;
   });
+}
+
+/**
+ * The editor has no low notes (Maestro's small blue ones: players miss about half of them). Files may still
+ * contain them, so they are taken out when a file is opened. Returns how many were removed.
+ */
+export function dropLowNotes(difficulties: Array<{ notes: Note[] }>): number {
+  let n = 0;
+  for (const d of difficulties) {
+    const kept = d.notes.filter((x) => !x.low);
+    n += d.notes.length - kept.length;
+    d.notes = kept;
+  }
+  return n;
 }

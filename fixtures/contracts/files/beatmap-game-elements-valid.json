@@ -57,5 +57,15 @@
       "kind": "contain",
       "side": 140
     }
+  ],
+  "cues": [
+    {
+      "t": 100,
+      "instrument": "tutti"
+    },
+    {
+      "t": 900,
+      "instrument": "doubleBass"
+    }
   ]
 }

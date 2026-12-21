@@ -62,9 +62,17 @@ export interface GeneratedSong {
   cover: "package" | "procedural";
 }
 
-/** Asset-safe name: letters, digits and underscore only (dots would break object paths). */
+/** Unreal reads a trailing "_2020" of a name as a separate number ("_001" is kept: it has a leading zero). */
+export const NUMBERED_NAME = /_(0|[1-9]\d*)$/;
+
+/**
+ * Asset-safe name: letters, digits and underscore only (dots would break object paths). It never ends in a
+ * number: the game would look for (name, 2020) while the pak stores the plain text "name_2020", and the song
+ * would be missing from the menu.
+ */
 export function assetNameFor(songId: string): string {
-  const s = songId.replace(/[^A-Za-z0-9_]/g, "_");
+  let s = songId.replace(/[^A-Za-z0-9_]/g, "_");
+  if (NUMBERED_NAME.test(s)) s += "_s";
   if (!/^[A-Za-z0-9_]{3,60}$/.test(s)) throw new GeneratorError(`song id "${songId}" cannot be turned into an asset name`);
   return `MCS_${s}`;
 }
@@ -265,7 +273,12 @@ function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOl
   setValue(p, "ApplauseTime", { kind: "float", value: ir.applauseTimeSec });
   setValue(p, "ScoreBeats", scoreBeatsValue(find(p, "ScoreBeats").value, ir));
   const cues = find(p, "ScoreCues").value;
-  if (cues.kind === "array") setValue(p, "ScoreCues", { ...cues, items: [] }); // instrument cues: not in our format
+  if (ir.cues.length) {
+    setValue(p, "ScoreCues", structItems(cues, "ScoreCue", ir.cues.map((c) => ({
+      BeatIndex: { kind: "int", value: c.beatIndex } as PropValue,
+      Instrument: { kind: "name", value: profile.cueInstruments[c.instrument] } as PropValue,
+    }))));
+  } else if (cues.kind === "array") setValue(p, "ScoreCues", { ...cues, items: [] });
   const dyn = find(p, "ScoreDynamics").value;
   if (ir.dynamics.length) {
     const musicians = (dyn.kind === "array" && dyn.items[0]?.kind === "struct" ? dyn.items[0].fields.find((f) => f.name === "MusicianIds")?.value : undefined) as PropValue | undefined;
@@ -289,7 +302,7 @@ function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOl
     setValue(p, "ScoreInstruments", { ...inst, items: [{ ...first, fields: first.fields.map((f) => (f.name === "BeatIndexBegin" ? { ...f, value: { kind: "int", value: ir.countInBeats } as PropValue } : f)) }] });
   }
   // Own signature of our own chart — never a copied one. Meaning of the field is unconfirmed.
-  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]), sections: ir.sections, dynamics: ir.dynamics })).digest("hex");
+  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]), sections: ir.sections, dynamics: ir.dynamics, cues: ir.cues })).digest("hex");
   setValue(p, "HashSignature", { kind: "str", value: sig });
   return m;
 }
@@ -330,9 +343,10 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     },
   });
 
-  // SoundCue: both wave players → our wave
+  // SoundCue: both wave players → our wave. The players also hold a hard reference (an import: package plus
+  // object name), and that is what the game plays: with only the package renamed the song is silent.
   const cm = g.loadPackage(T.cue);
-  renamePackage(cm, T.cue, C, [[objectPath(T.wave), objectPath(W)], [objectPath(T.failWave), objectPath(W)], [T.wave, W], [T.failWave, W]]);
+  renamePackage(cm, T.cue, C, [[objectPath(T.wave), objectPath(W)], [objectPath(T.failWave), objectPath(W)], [T.wave, W], [T.failWave, W], [objectName(T.wave), objectName(W)], [objectName(T.failWave), objectName(W)]]);
   setValue(propsOf(cm), "Duration", { kind: "float", value: total });
   models.set(C, { model: cm });
 

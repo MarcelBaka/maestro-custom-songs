@@ -2,6 +2,7 @@
  * Versioned lane → gesture profiles. A profile is tied to a game build and carries its verification
  * status; "hypothesis" profiles must never be presented as confirmed.
  */
+import type { CueInstrument } from "../../src/core/types";
 
 /**
  * hypothesis: nothing confirmed; tokens-confirmed-static: token values ↔ names read from the game's own
@@ -29,6 +30,8 @@ export interface GestureProfile {
   flatSide: Record<number, number>;
   /** EDynamicsType names, by our dynamics kind. */
   dynamicsEnum: Record<string, string>;
+  /** Instrument names in ScoreCues, by our cue instrument. */
+  cueInstruments: Record<CueInstrument, string>;
   /** Largest number of tokens on one beat seen in the game's own charts. */
   maxTokensPerBeat: number;
   /** Count-in beats written to NumInitialBeatsToSkip (the game uses 4 or 8). */
@@ -36,6 +39,9 @@ export interface GestureProfile {
   supportsHold: boolean;
   source: string;
 }
+
+/** As written in the ScoreCues of the game's Dvořák score, whose orchestra our songs use (build 27226664). */
+const CUE_INSTRUMENT_NAMES: Record<CueInstrument, string> = { tutti: "Tutti", strings: "Strings", violins: "Violins", violin1: "Violin1", violin2: "Violin2", viola: "Viola", cello: "Cello", doubleBass: "DoubleBass", woodwinds: "Woodwinds", flute: "Flute", oboe: "Oboe", clarinet: "Clarinette", bassoon: "Bassoon", brass: "Brass", horn: "FrenchHorn", trumpet: "Trumpet", trombone: "Trombone", timpani: "Timpani", cymbals: "Cymbals" };
 
 export const PROFILES: Record<string, GestureProfile> = {
   "maestro-27226664-v2": {
@@ -53,6 +59,7 @@ export const PROFILES: Record<string, GestureProfile> = {
     vrSectionPrefix: "Score_400_",
     flatSectionPrefix: "Score_Flat_",
     flatSide: { 40: 75, 65: 75, 90: 105, 115: 105, 140: 135, 165: 135 },
+    cueInstruments: CUE_INSTRUMENT_NAMES,
     dynamicsEnum: { sustain: "EDynamicsType::Sustain", cut: "EDynamicsType::Cut", contain: "EDynamicsType::Contain", crescendo: "EDynamicsType::Crescendo", decrescendo: "EDynamicsType::Decrescendo" },
     maxTokensPerBeat: 3,
     countInBeats: 4,
@@ -74,6 +81,7 @@ export const PROFILES: Record<string, GestureProfile> = {
     vrSectionPrefix: "Score_400_",
     flatSectionPrefix: "Score_Flat_",
     flatSide: { 40: 75, 65: 75, 90: 105, 115: 105, 140: 135, 165: 135 },
+    cueInstruments: CUE_INSTRUMENT_NAMES,
     dynamicsEnum: { sustain: "EDynamicsType::Sustain", cut: "EDynamicsType::Cut", contain: "EDynamicsType::Contain", crescendo: "EDynamicsType::Crescendo", decrescendo: "EDynamicsType::Decrescendo" },
     maxTokensPerBeat: 3,
     countInBeats: 4,

@@ -117,4 +117,19 @@ Conclusions: build 27226664 mounts `~mods` paks and reads the `DA_Tracks` overla
 - The SoundCue keeps the game's graph (attenuation, mixer, `Roto` and `Fade` crossfades); both wave players point to our wave.
 - The game writes no logs in this build (`%LOCALAPPDATA%\Maestro\Saved` holds only settings and the save), so there is no error to read.
 
-So the remaining suspects need the game: how it loads the wave through the cue's soft reference, the Vorbis stream itself (encoded by ffmpeg, not by Unreal's cooker) and the crossfade parameters at run time. Next step: a short diagnostic session with two variant paks (A: our cue and score but the game's own Dvořák wave; B: our wave re-encoded with different Vorbis settings), which tells which part is silent.
+**Cause, found on 2026-12-21:** the sound cue also holds a hard reference (an import) to its wave. The import kept the template's object name, so it named a wave that does not exist in our package. The generator now renames the import with its object, and the validator refuses a pak with an import that leads nowhere.
+
+### 2026-12-21 — build 27226664, recorded run
+
+A second custom song (4:38, 326 gestures) played once on Normal from the menu to the score screen, pak `b9627824…`, recorded from the game window and compared with the chart.
+
+| Point | Result |
+|---|---|
+| Our own audio (criterion 6) | **PASS** — the recording matches the song at a constant offset from start to end |
+| Menu | a song whose id ends in a number (`_2020`) was missing before; it is listed since asset names no longer end in one |
+| Gestures | 31 of 326 missed: ordinary 11 of 283, small blue `low` notes 19 of 38, accents 1 of 5. A missed gesture turns into a red triangle under the line |
+| Long lines | drawn yellow (`sustain`) and blue (`contain`); on the notes' own side they hid the notes, so they now go beside them |
+
+Fixed before that run: notes on a beat used to get a second beat less than 1 ms away, and some gestures were not caught; beats are now at least 50 ms apart, as in the game's own charts.
+
+**Not tested yet:** circles (`cues`), long lines beside the notes, criterion 12 (rollback). Status stays `IN_GAME_PARTIAL`.

@@ -4,9 +4,10 @@
  * Time model: beatmap note `t` is milliseconds from the start of the song's audio file (the editor's
  * snapMs already includes offsetMs — it is NOT added again). The generated audio gets
  * `leadInSec` of silence in front, so every time in the IR is `leadInSec + t/1000` seconds.
- * Each note gets its own exact entry in Beats, so quantization error is zero by construction.
+ * Each note gets its own exact entry in Beats, so quantization error is zero by construction. A beat of the
+ * song's grid gives way to a note next to it: see MIN_BEAT_GAP_SEC.
  */
-import { DEFAULT_SIDE, type Beatmap, type DynamicsKind, type Note, type Side } from "../../src/core/types";
+import { DEFAULT_SIDE, type Beatmap, type CueInstrument, type DynamicsKind, type Note, type Side } from "../../src/core/types";
 import { laneToToken, type GestureProfile } from "./gesture-mapper";
 
 export class ConversionError extends Error {
@@ -39,6 +40,12 @@ export interface DynamicsEvent {
   side: Side;
 }
 
+/** The player points at these musicians on this beat (ScoreCues). */
+export interface CueEvent {
+  beatIndex: number;
+  instrument: CueInstrument;
+}
+
 export interface ChartIR {
   profile: string;
   bpm: number;
@@ -50,10 +57,11 @@ export interface ChartIR {
   /** Empty when the beatmap sets no sides (the template's own first section is kept). */
   sections: SectionEvent[];
   dynamics: DynamicsEvent[];
+  cues: CueEvent[];
   audioDurationSec: number;
   totalDurationSec: number;
   applauseTimeSec: number;
-  /** Largest |beats[event.beatIndex] − target| in seconds (should be < 0.001). */
+  /** Largest |beats[event.beatIndex] − target| of the notes, in seconds (should be < 0.001). */
   maxQuantizationErrorSec: number;
 }
 
@@ -63,6 +71,12 @@ export interface ConvertOptions {
 }
 
 const f32 = Math.fround;
+
+/**
+ * Beats of the game's own scores are never closer than 50 ms. Note times are whole milliseconds and the grid is
+ * not, so without this limit most notes on a beat got a second beat a fraction of a millisecond away.
+ */
+export const MIN_BEAT_GAP_SEC = 0.05;
 
 export function convertChart(beatmap: Beatmap, audioDurationMs: number, profile: GestureProfile, opts: ConvertOptions = {}): ChartIR {
   const problems: string[] = [];
@@ -97,28 +111,37 @@ export function convertChart(beatmap: Beatmap, audioDurationMs: number, profile:
   }
   const sides = beatmap.sides ?? [];
   const dynamics = beatmap.dynamics ?? [];
+  const cues = beatmap.cues ?? [];
+  for (const c of cues) if (c.t < 0 || c.t > audioDurationMs) problems.push(`cue at ${c.t} ms is outside the audio`);
   for (const s of sides) if (s.t > audioDurationMs) problems.push(`side change at ${s.t} ms is outside the audio`);
   for (const d of dynamics) if (d.t < 0 || d.endT > audioDurationMs || d.endT < d.t) problems.push(`${d.kind} ${d.t}–${d.endT} ms is outside the audio or backwards`);
   if (problems.length) throw new ConversionError("beatmap cannot be converted", problems);
 
-  // ---- beat grid: count-in, the song's own grid, every note time
-  const times: number[] = [];
-  for (let k = 0; k < countIn; k++) times.push(k * beatSec);
-  const firstJ = Math.ceil(-offsetMs / 1000 / beatSec);
-  for (let j = firstJ; ; j++) {
-    const songSec = offsetMs / 1000 + j * beatSec;
-    if (songSec > audioDurationSec + 1e-9) break;
-    if (songSec >= 0) times.push(leadInSec + songSec);
-  }
-  const noteTimes = [...groups.keys()].sort((a, b) => a - b).map((t) => leadInSec + t / 1000);
-  times.push(...noteTimes);
-  // side changes and dynamics spans start and end on beats of their own, like notes
-  for (const s of sides) times.push(leadInSec + s.t / 1000);
-  for (const d of dynamics) times.push(leadInSec + d.t / 1000, leadInSec + d.endT / 1000);
+  // ---- beat grid: count-in, every note time, then cues, side changes, dynamics and the song's own grid where there is room
   const beats: number[] = [];
-  for (const t of times.map(f32).sort((a, b) => a - b)) {
+  for (const t of [...groups.keys()].map((ms) => f32(leadInSec + ms / 1000)).sort((a, b) => a - b)) {
     if (!beats.length || t - beats[beats.length - 1]! > 1e-4) beats.push(t);
   }
+  const addWhereFree = (times: number[]) => {
+    for (const t of times.map(f32)) {
+      let i = beats.findIndex((b) => b >= t);
+      if (i < 0) i = beats.length;
+      if (i > 0 && t - beats[i - 1]! < MIN_BEAT_GAP_SEC) continue;
+      if (i < beats.length && beats[i]! - t < MIN_BEAT_GAP_SEC) continue;
+      beats.splice(i, 0, t);
+    }
+  };
+  addWhereFree(Array.from({ length: countIn }, (_, k) => k * beatSec));
+  addWhereFree(cues.map((c) => leadInSec + c.t / 1000));
+  addWhereFree(sides.map((s) => leadInSec + s.t / 1000));
+  addWhereFree(dynamics.flatMap((d) => [leadInSec + d.t / 1000, leadInSec + d.endT / 1000]));
+  const grid: number[] = [];
+  for (let j = Math.ceil(-offsetMs / 1000 / beatSec); ; j++) {
+    const songSec = offsetMs / 1000 + j * beatSec;
+    if (songSec > audioDurationSec + 1e-9) break;
+    if (songSec >= 0) grid.push(leadInSec + songSec);
+  }
+  addWhereFree(grid);
 
   // ---- events
   const events: ChartEvent[] = [];
@@ -135,11 +158,11 @@ export function convertChart(beatmap: Beatmap, audioDurationMs: number, profile:
     const tokenType = tokens.length > 1 ? profile.tokenTypeAccent : g[0]!.low ? profile.tokenTypeLow : profile.tokenTypeNormal;
     events.push({ beatIndex: cursor, timeSec: beats[cursor]!, tokens, tokenType, notes: g.map((n) => ({ t: n.t, lane: n.lane })) });
   }
+  // nearest beat for a cue, a side change or dynamics: its own, or one less than MIN_BEAT_GAP_SEC away
   const beatAt = (ms: number): number => {
     const target = leadInSec + ms / 1000;
     let best = 0;
     for (let i = 1; i < beats.length; i++) if (Math.abs(beats[i]! - target) < Math.abs(beats[best]! - target)) best = i;
-    maxErr = Math.max(maxErr, Math.abs(beats[best]! - target));
     return best;
   };
   const sorted = [...sides].sort((a, b) => a.t - b.t);
@@ -153,6 +176,12 @@ export function convertChart(beatmap: Beatmap, audioDurationMs: number, profile:
     return side;
   };
   const dynamicsIR: DynamicsEvent[] = dynamics.map((d) => ({ beginBeat: beatAt(d.t), endBeat: beatAt(d.endT), kind: d.kind, side: d.side ?? sideAt(d.t) }));
+  // one cue per beat, as in the game: of two that share their nearest beat the first stays
+  const cuesIR: CueEvent[] = [];
+  for (const c of [...cues].sort((a, b) => a.t - b.t)) {
+    const beatIndex = Math.max(countIn, beatAt(c.t));
+    if (cuesIR[cuesIR.length - 1]?.beatIndex !== beatIndex) cuesIR.push({ beatIndex, instrument: c.instrument });
+  }
   if (maxErr > 0.001) throw new ConversionError(`quantization error ${(maxErr * 1000).toFixed(3)} ms exceeds 1 ms`);
   for (const e of events) if (e.beatIndex < countIn) throw new ConversionError(`event at ${e.timeSec}s falls inside the count-in`);
 
@@ -168,6 +197,7 @@ export function convertChart(beatmap: Beatmap, audioDurationMs: number, profile:
     events,
     sections,
     dynamics: dynamicsIR,
+    cues: cuesIR,
     audioDurationSec,
     totalDurationSec,
     applauseTimeSec,

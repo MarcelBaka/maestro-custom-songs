@@ -41,6 +41,17 @@ export interface Dynamics {
   side?: Side;
 }
 
+/** Who a cue points at: the groups the game cues in the orchestra our songs play with (its Dvořák score). */
+export const CUE_INSTRUMENTS = ["tutti", "strings", "violins", "violin1", "violin2", "viola", "cello", "doubleBass", "woodwinds", "flute", "oboe", "clarinet", "bassoon", "brass", "horn", "trumpet", "trombone", "timpani", "cymbals"] as const;
+export type CueInstrument = (typeof CUE_INSTRUMENTS)[number];
+export const CUE_NAMES: Record<CueInstrument, string> = { tutti: "whole orchestra", strings: "strings", violins: "violins", violin1: "first violins", violin2: "second violins", viola: "violas", cello: "cellos", doubleBass: "double basses", woodwinds: "woodwinds", flute: "flutes", oboe: "oboes", clarinet: "clarinets", bassoon: "bassoons", brass: "brass", horn: "horns", trumpet: "trumpets", trombone: "trombones", timpani: "timpani", cymbals: "cymbals" };
+
+/** Maestro's circle: a ring closes on these musicians and the player points at them at time t to bring them in. */
+export interface Cue {
+  t: number;
+  instrument: CueInstrument;
+}
+
 export interface Timing {
   bpm: number;
   offsetMs: number;
@@ -51,9 +62,10 @@ export interface Beatmap {
   formatVersion: 1;
   timing: Timing;
   notes: Note[];
-  /** Optional (game elements): which side plays, and section dynamics. Absent = not used. */
+  /** Optional (game elements): which side plays, section dynamics (long lines) and cues (circles). Absent = not used. */
   sides?: SideChange[];
   dynamics?: Dynamics[];
+  cues?: Cue[];
 }
 
 export interface DifficultyRef {

@@ -12,12 +12,12 @@ import { makeSineWav } from "../src/core/wav";
 const tap = (t: number, lane: number, extra: Partial<Note> = {}): Note => ({ t, lane, type: "tap", ...extra });
 
 describe("note styles", () => {
-  it("sets both hands, low and normal on the selected notes only", () => {
+  it("sets both hands and normal on the selected notes only", () => {
     const notes = [tap(100, 0), tap(200, 3, { low: true })];
     const a = styleNotes(notes, new Set(["100:0"]), "accent3");
     expect(a[0]).toEqual(tap(100, 0, { accent: 3 }));
     expect(a[1]).toEqual(notes[1]);
-    expect(styleNotes(a, new Set(["100:0"]), "low")[0]).toEqual(tap(100, 0, { low: true })); // never both
+    expect(styleNotes(a, new Set(["200:3"]), "accent2")[1]).toEqual(tap(200, 3, { accent: 2 })); // never both accent and low
     expect(styleNotes(a, new Set(["100:0"]), "normal")[0]).toEqual(tap(100, 0));
   });
   it("mirrors the diagonals onto each other", () => {
@@ -49,7 +49,7 @@ describe("Maestro checks with game elements", () => {
 });
 
 describe("export and import keep the game elements", () => {
-  it("round-trips accents, low notes, diagonals, sides and dynamics", () => {
+  it("round-trips accents, low notes, diagonals, sides, dynamics and cues", () => {
     const wav = makeSineWav({ durationMs: 3000 });
     const p = newProject();
     p.meta = { id: "game-el", title: "G", artist: "A", mapper: "M", version: "1.0.0" };
@@ -59,6 +59,7 @@ describe("export and import keep the game elements", () => {
       notes: [tap(500, 0, { accent: 2 }), tap(1000, 4), tap(1000, 5), tap(1500, 1, { low: true })],
       sides: [{ t: 0, side: 90 }, { t: 1200, side: 140 }],
       dynamics: [{ t: 1500, endT: 2000, kind: "sustain" }, { t: 2000, endT: 2000, kind: "cut", side: 140 }],
+      cues: [{ t: 600, instrument: "tutti" }, { t: 2500, instrument: "doubleBass" }],
     }];
     const out = buildPackageFiles(p, wav, true);
     const bm = JSON.parse(new TextDecoder().decode(out.files.get("easy.beatmap.json")!));
@@ -68,6 +69,8 @@ describe("export and import keep the game elements", () => {
     expect(back.notes).toEqual(p.difficulties[0]!.notes);
     expect(back.sides).toEqual(p.difficulties[0]!.sides);
     expect(back.dynamics).toEqual(p.difficulties[0]!.dynamics);
+    expect(bm.cues).toEqual(p.difficulties[0]!.cues);
+    expect(back.cues).toEqual(p.difficulties[0]!.cues);
     // a project without them exports the same beatmap as before (no new keys)
     p.difficulties[0] = { id: "easy", name: "Easy", level: 1, notes: [tap(500, 0)] };
     const plain = JSON.parse(new TextDecoder().decode(buildPackageFiles(p, wav, true).files.get("easy.beatmap.json")!));

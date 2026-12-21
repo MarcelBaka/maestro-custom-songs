@@ -264,6 +264,11 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         const byId = Object.fromEntries(editor.project.difficulties.map((x) => [x.id, x.notes.length]));
         report.checks.autoMapAll = (byId.easy ?? 0) > 0 && (byId.normal ?? 0) > 0 && (byId.hard ?? 0) > 0 && (byId.easy ?? 0) <= (byId.hard ?? 0);
         (report as unknown as { autoMapAll: unknown }).autoMapAll = byId;
+        const extras = editor.project.difficulties.map((x) => [x.id, x.dynamics?.length ?? 0, x.cues?.length ?? 0]);
+        report.checks.autoMapElements = extras.every(([, , c]) => (c as number) > 0);
+        (report as unknown as { autoMapElements: unknown }).autoMapElements = extras;
+        report.ok = report.ok && report.checks.autoMapElements;
+        await window.mcs.smokeShot("automap-elements");
         editor.undo();
         // game preview: notes fall towards the hit line; a key press is judged (on the song's own notes)
         editor.dirty = false;
@@ -286,7 +291,7 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         report.checks.previewFromEnd = !!editor.play && editor.play.judged.size === 0 && editor.engine.positionMs() < 1000;
         editor.togglePreview();
         report.ok = report.ok && report.checks.previewFromEnd && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
-        // game elements: both hands, low, a diagonal, a side change and a hold, drawn and kept per difficulty
+        // game elements: both hands, no small blue notes (no button, no key), a diagonal, a side change, long lines and circles, drawn and kept per difficulty
         editor.engine.pause();
         const before = editor.notes.length;
         editor.selection.clear();
@@ -295,8 +300,8 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         const accented = editor.notes.find((n) => n.accent === 2);
         editor.selection.clear();
         editor.selection.add(`${editor.notes[1]!.t}:${editor.notes[1]!.lane}`);
-        editor.styleSelection("low");
-        const low = editor.notes.find((n) => n.low);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "l" }));
+        const low = !document.querySelector("#sel-low") && !editor.notes.some((n) => n.low);
         editor.selection.clear();
         editor.engine.seek(1500);
         editor.setSideAtPlayhead(40);
@@ -304,6 +309,24 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         editor.engine.seek(3500);
         editor.addDynamicsAtPlayhead("cut", 0, 140);
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "z" })); // DownLeft at the playhead
+        const lineSide = editor.dynamics[0]!.side; // beside the notes: they are far left, so the line is at the centre
+        // the H, B and C keys, then drawing in the timeline: Shift+drag a blue line, click a circle, click it away again
+        editor.engine.seek(5000);
+        for (const key of ["h", "c"]) window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+        editor.engine.seek(6000);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b" })); // refused: the yellow line is still there
+        editor.view.startMs = 0;
+        const rect = editor.canvas.getBoundingClientRect();
+        const row = LAYOUT.rulerH + LAYOUT.waveH, xAt = (ms: number) => rect.left + LAYOUT.gutter + ms * editor.view.pxPerMs;
+        const mouse = (type: string, ms: number, y: number, shiftKey = false) => editor.canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, shiftKey, clientX: xAt(ms), clientY: rect.top + row + y }));
+        mouse("mousedown", 8000, 24, true);
+        mouse("mousemove", 9500, 24, true);
+        mouse("mouseup", 9500, 24, true);
+        mouse("mousedown", 10500, 46);
+        const twoCues = editor.cues.length;
+        mouse("mousedown", 10500, 46);
+        const drawn = { lines: editor.dynamics.map((d) => [d.t, d.endT, d.kind, d.side]), twoCues, cues: editor.cues };
+        const drawnOk = JSON.stringify(drawn.lines) === JSON.stringify([[1500, 3500, "sustain", 90], [3500, 3500, "cut", 140], [5000, 7000, "sustain", 90], [8000, 9500, "contain", 90]]) && twoCues === 2 && drawn.cues.length === 1 && drawn.cues[0]!.t === 5000 && lineSide === 90;
         await sleep(100);
         const diag = editor.notes.some((n) => n.lane === 4);
         editor.view.startMs = 0;
@@ -312,12 +335,12 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         await window.mcs.smokeShot("game-elements");
         const orcItems = document.querySelectorAll("#orc-list li").length;
         editor.togglePreview();
-        editor.engine.seek(1800);
+        editor.engine.seek(4600);
         await sleep(200);
         await window.mcs.smokeShot("game-elements-preview");
         editor.togglePreview();
-        report.checks.gameElements = !!accented && !!low && diag && editor.sides.length === 1 && editor.sides[0]!.side === 40 && editor.dynamics.length === 2 && editor.dynamics[1]!.endT === editor.dynamics[1]!.t && orcItems === 3 && editor.notes.length === before + 1;
-        (report as unknown as { gameElements: unknown }).gameElements = { accented: !!accented, low: !!low, diag, sides: editor.sides, dynamics: editor.dynamics, orcItems };
+        report.checks.gameElements = !!accented && low && diag && editor.sides.length === 1 && editor.sides[0]!.side === 40 && drawnOk && orcItems === 6 && editor.notes.length === before + 1;
+        (report as unknown as { gameElements: unknown }).gameElements = { accented: !!accented, low, diag, sides: editor.sides, drawn, orcItems };
         report.ok = report.ok && report.checks.gameElements;
       }
     }

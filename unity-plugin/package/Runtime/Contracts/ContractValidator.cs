@@ -57,6 +57,7 @@ namespace Maestro.CustomSongs.Contracts
         private static readonly int[] Snaps = { 1, 2, 3, 4, 6, 8, 12, 16 };
         private static readonly int[] Sides = { 40, 65, 90, 115, 140, 165 };
         private static readonly string[] DynamicsKinds = { "sustain", "cut", "contain", "crescendo", "decrescendo" };
+        private static readonly string[] CueInstruments = { "tutti", "strings", "violins", "violin1", "violin2", "viola", "cello", "doubleBass", "woodwinds", "flute", "oboe", "clarinet", "bassoon", "brass", "horn", "trumpet", "trombone", "timpani", "cymbals" };
 
         // ---------------- song.json
 
@@ -126,7 +127,7 @@ namespace Maestro.CustomSongs.Contracts
         {
             var r = new ValidationResult();
             var s = new Schema(r, prefix);
-            var o = s.Obj(json, "", new[] { "formatVersion", "timing", "notes" }, new[] { "formatVersion", "timing", "notes", "sides", "dynamics" });
+            var o = s.Obj(json, "", new[] { "formatVersion", "timing", "notes" }, new[] { "formatVersion", "timing", "notes", "sides", "dynamics", "cues" });
             if (o != null)
             {
                 s.Const(o, "formatVersion", 1);
@@ -189,6 +190,19 @@ namespace Maestro.CustomSongs.Contracts
                             r.Add(ErrorCodes.Schema, prefix + p + "/side", "must be one of 40,65,90,115,140,165");
                     }
                 }
+                var cues = s.Arr(o, "cues", null, 5000, false);
+                if (cues != null)
+                {
+                    for (int i = 0; i < cues.Count; i++)
+                    {
+                        var p = $"/cues/{i}";
+                        var c = s.Obj(cues[i], p, new[] { "t", "instrument" }, new[] { "t", "instrument" });
+                        if (c == null) continue;
+                        s.Int(c, "t", 0, null, true, p);
+                        if (c.TryGetValue("instrument", out var iv) && !(iv is string ins && Array.IndexOf(CueInstruments, ins) >= 0))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/instrument", "must be one of " + string.Join(", ", CueInstruments));
+                    }
+                }
             }
             if (!r.Ok) return r;
 
@@ -227,6 +241,15 @@ namespace Maestro.CustomSongs.Contracts
                 if (d.T < prevDyn) r.Add(ErrorCodes.NotesUnsorted, p, "dynamics must be sorted by t");
                 if (audioDurationMs.HasValue && d.EndT > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"dynamics end at {d.EndT} ms, song ends at {audioDurationMs} ms");
                 prevDyn = d.T;
+            }
+            long prevCue = -1;
+            for (int i = 0; i < b.Cues.Count; i++)
+            {
+                var c = b.Cues[i];
+                var p = $"{prefix}/cues/{i}";
+                if (c.T <= prevCue) r.Add(ErrorCodes.NotesUnsorted, p, "cues must be sorted by t, one per time");
+                if (audioDurationMs.HasValue && c.T > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"cue at {c.T} ms, song ends at {audioDurationMs} ms");
+                prevCue = c.T;
             }
             return r;
         }
@@ -378,6 +401,9 @@ namespace Maestro.CustomSongs.Contracts
             if (o.TryGetValue("sides", out var sl))
                 foreach (Dictionary<string, object> sc in (List<object>)sl)
                     b.Sides.Add(new SideChange { T = (long)(double)sc["t"], Side = (int)(double)sc["side"] });
+            if (o.TryGetValue("cues", out var cl))
+                foreach (Dictionary<string, object> cc in (List<object>)cl)
+                    b.Cues.Add(new Cue { T = (long)(double)cc["t"], Instrument = (string)cc["instrument"] });
             if (o.TryGetValue("dynamics", out var dl))
                 foreach (Dictionary<string, object> d in (List<object>)dl)
                     b.Dynamics.Add(new Dynamics

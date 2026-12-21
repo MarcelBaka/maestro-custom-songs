@@ -135,7 +135,7 @@ describe.skipIf(!install || !existsSync(install ?? "") || !hasFfmpeg)("generator
       expect(validatePak(r.pakPath, new GameAssets(pakDir), profile, r.catalog.added).errors).toEqual([]);
     });
   }
-  it("writes accents, low gestures, diagonals, sides and dynamics into both scores", () => {
+  it("writes accents, low gestures, diagonals, sides, dynamics and cues into both scores", () => {
     const d = tempDir("mcs-game-el-");
     const pakDir = resolveLayout(install!).pakDir;
     const difficulty = {
@@ -147,6 +147,7 @@ describe.skipIf(!install || !existsSync(install ?? "") || !hasFfmpeg)("generator
       ],
       sides: [{ t: 0, side: 90 as const }, { t: 1500, side: 40 as const }],
       dynamics: [{ t: 2000, endT: 3000, kind: "sustain" as const }, { t: 3000, endT: 3000, kind: "cut" as const }, { t: 3000, endT: 3800, kind: "contain" as const, side: 140 as const }],
+      cues: [{ t: 1000, instrument: "tutti" as const }, { t: 1800, instrument: "clarinet" as const }],
     };
     const r = buildCustomSongsPak({ pakDir, songSources: [zipSong(d, "game_elements", { difficulty })], profile, outDir: d });
     expect(validatePak(r.pakPath, new GameAssets(pakDir), profile, r.catalog.added).errors).toEqual([]);
@@ -164,6 +165,8 @@ describe.skipIf(!install || !existsSync(install ?? "") || !hasFfmpeg)("generator
     const dyn = plain(vr, "ScoreDynamics");
     expect(dyn.map((x: any) => [x.DynamicsType, x.Instrument])).toEqual([["EDynamicsType::Sustain", "Score_400_40"], ["EDynamicsType::Cut", "Score_400_40"], ["EDynamicsType::Contain", "Score_400_140"]]);
     expect(dyn.every((x: any) => x.BeatIndexEnd >= x.BeatIndexBegin && x.MusicianIds.length === 0)).toBe(true);
+    for (const score of [vr, flat]) expect(plain(score, "ScoreCues").map((x: any) => x.Instrument)).toEqual(["Tutti", "Clarinette"]);
+    expect(plain(vr, "ScoreCues")[0].BeatIndex).toBe(plain(vr, "ScoreBeats")[0].BeatIndex);
     expect(plain(flat, "ScoreDynamics").map((x: any) => x.Instrument)).toEqual(["Score_Flat_75", "Score_Flat_75", "Score_Flat_135"]);
   });
   it("uses the package's own cover image", () => {

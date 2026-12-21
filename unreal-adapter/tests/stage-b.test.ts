@@ -8,7 +8,7 @@ import type { Beatmap, Note } from "../../src/core/types";
 import { makeSineWav } from "../../src/core/wav";
 import { tempDir } from "../../tests/helpers";
 import { AudioError, convertForGame, ffmpegAvailable, parseOggVorbis } from "../src/audio-converter";
-import { ConversionError, convertChart, toScoreData } from "../src/chart-converter";
+import { ConversionError, convertChart, MIN_BEAT_GAP_SEC, toScoreData } from "../src/chart-converter";
 import { matchProfile, KNOWN_BUILDS } from "../src/game-detector";
 import { toGamePath, toPakPath } from "../src/game-assets";
 import { getProfile, ProfileError, validateProfile, PROFILES, type GestureProfile } from "../src/gesture-mapper";
@@ -34,6 +34,21 @@ describe("chart converter", () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
     for (let i = 1; i < a.beats.length; i++) expect(a.beats[i]!).toBeGreaterThan(a.beats[i - 1]!);
     for (const t of a.beats) expect(Math.fround(t)).toBe(t);
+  });
+
+  it("gives a note on the grid one beat, not a second one a fraction of a millisecond away", () => {
+    // 79 BPM: a beat is 759.49… ms, so rounded note times never match the grid exactly
+    const beat = 60_000 / 79, at = (k: number) => Math.round(51 + k * beat);
+    const notes: Note[] = Array.from({ length: 60 }, (_, k) => ({ t: at(k), lane: k % 4, type: "tap" as const }));
+    const map: Beatmap = { ...bm(notes, { bpm: 79, offsetMs: 51 }), sides: [{ t: at(8), side: 40 }], dynamics: [{ t: at(10), endT: at(12) + 1, kind: "sustain" }] };
+    const ir = convertChart(map, 60_000, P);
+    for (let i = 1; i < ir.beats.length; i++) expect(ir.beats[i]! - ir.beats[i - 1]!).toBeGreaterThanOrEqual(MIN_BEAT_GAP_SEC);
+    expect(ir.events.map((e) => e.notes[0]!.t)).toEqual(notes.map((n) => n.t));
+    expect(ir.maxQuantizationErrorSec).toBeLessThan(1e-5);
+    expect(ir.events[8]!.beatIndex).toBe(ir.sections[1]!.beatIndex);
+    expect([ir.dynamics[0]!.beginBeat, ir.dynamics[0]!.endBeat]).toEqual([ir.events[10]!.beatIndex, ir.events[12]!.beatIndex]);
+    // beats without a note are still there
+    expect(convertChart(bm([notes[0]!, notes[9]!], { bpm: 79, offsetMs: 51 }), 60_000, P).beats).toHaveLength(ir.beats.length);
   });
 
   it("maps the four lanes to four distinct tokens and merges simultaneous notes into one ScoreBeat", () => {
@@ -66,6 +81,16 @@ describe("chart converter", () => {
     ]);
     expect(() => convertChart(bm([{ t: 500, lane: 0, type: "tap", accent: 3 }, { t: 500, lane: 1, type: "tap" }]), 3000, P)).toThrow(/4 gestures at 500 ms/);
     expect(() => convertChart(bm([{ t: 500, lane: 0, type: "tap", low: true }, { t: 500, lane: 1, type: "tap" }]), 3000, P)).toThrow(/Low only alone/);
+  });
+
+  it("puts circles (cues) on their beats, one per beat, and refuses one past the end", () => {
+    const b: Beatmap = { ...bm([{ t: 1000, lane: 0, type: "tap" }]), cues: [{ t: 1000, instrument: "tutti" }, { t: 1250, instrument: "horn" }, { t: 1251, instrument: "flute" }] };
+    const ir = convertChart(b, 4000, P);
+    expect(ir.cues.map((c) => c.instrument)).toEqual(["tutti", "horn"]); // 1 ms apart: the first one stays
+    expect(ir.cues[0]!.beatIndex).toBe(ir.events[0]!.beatIndex);
+    expect(ir.beats[ir.cues[1]!.beatIndex]! - ir.leadInSec).toBeCloseTo(1.25, 4);
+    expect(convertChart(bm([{ t: 1000, lane: 0, type: "tap" }]), 4000, P).cues).toEqual([]);
+    expect(() => convertChart({ ...b, cues: [{ t: 4001, instrument: "horn" }] }, 4000, P)).toThrow(/cue at 4001 ms/);
   });
 
   it("puts side changes and dynamics on beats of their own", () => {

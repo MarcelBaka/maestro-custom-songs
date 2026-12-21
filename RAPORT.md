@@ -12,7 +12,7 @@
 | D — VR headset test | ⏳ **prepared, waiting for the session** ([docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md)) |
 | E — app integration | ✅ Maestro (VR) tab, transactional installer; test pak installed into the real game on 2026-12-18 |
 
-The integration is **not marked as working**: build 27226664 has the status `IN_GAME_PARTIAL`, not `IN_GAME_VERIFIED`. Headset test 2026-12-20 (by the user): the song appears and plays with gestures on time (criteria 1–5, 7–11 PASS), but our own audio is not heard (criterion 6 FAIL); rollback (12) not checked yet.
+The integration is **not marked as working**: build 27226664 has the status `IN_GAME_PARTIAL`, not `IN_GAME_VERIFIED`. Headset test 2026-12-20 (by the user): the song appears and plays with gestures on time (criteria 1–5, 7–11 PASS), but that pak was silent (criterion 6 FAIL). Recorded headset run 2026-12-21: own audio plays in sync (criterion 6 PASS); rollback (12), circles (cues) and long lines beside the notes not checked yet.
 
 ## Work done
 

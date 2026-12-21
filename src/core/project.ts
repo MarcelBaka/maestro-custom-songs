@@ -1,4 +1,4 @@
-import type { Dynamics, Note, SideChange, Timing } from "./types";
+import type { Cue, Dynamics, Note, SideChange, Timing } from "./types";
 
 export const PROJECT_EXTENSION = ".mcsproj";
 
@@ -7,9 +7,10 @@ export interface ProjectDifficulty {
   name: string;
   level: number;
   notes: Note[];
-  /** Optional game elements: which side of the orchestra plays, and section dynamics (holds). */
+  /** Optional game elements: which side of the orchestra plays, section dynamics (long lines) and cues (circles). */
   sides?: SideChange[];
   dynamics?: Dynamics[];
+  cues?: Cue[];
 }
 
 export interface ProjectFile {

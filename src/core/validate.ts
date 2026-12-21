@@ -88,6 +88,13 @@ export function validateBeatmap(value: unknown, audioDurationMs?: number, prefix
     if (audioDurationMs !== undefined && d.endT > audioDurationMs) issues.push({ code: "E_NOTE_PAST_END", path: p, message: `dynamics end at ${d.endT} ms, song ends at ${audioDurationMs} ms` });
     prevDyn = d.t;
   });
+  let prevCue = -1;
+  (b.cues ?? []).forEach((c, i) => {
+    const p = `${prefix}/cues/${i}`;
+    if (c.t <= prevCue) issues.push({ code: "E_NOTES_UNSORTED", path: p, message: "cues must be sorted by t, one per time" });
+    if (audioDurationMs !== undefined && c.t > audioDurationMs) issues.push({ code: "E_NOTE_PAST_END", path: p, message: `cue at ${c.t} ms, song ends at ${audioDurationMs} ms` });
+    prevCue = c.t;
+  });
   return result(issues);
 }
 

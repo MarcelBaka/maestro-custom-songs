@@ -236,10 +236,10 @@ export function registerGameIpc(d: Deps) {
       };
       project.timing = { ...song.charts[3]!.beatmap.timing };
       project.audio = song.ogg ? { path: "game audio (not saved)", durationMs: song.durationMs, sha256: sha256Hex(new Uint8Array(song.ogg)) } : null;
-      project.difficulties = song.charts.map((c) => ({ id: c.slot.toLowerCase(), name: c.slot, level: LEVELS[c.slot], notes: c.beatmap.notes, ...(c.beatmap.sides ? { sides: c.beatmap.sides } : {}), ...(c.beatmap.dynamics ? { dynamics: c.beatmap.dynamics } : {}) }));
+      project.difficulties = song.charts.map((c) => ({ id: c.slot.toLowerCase(), name: c.slot, level: LEVELS[c.slot], notes: c.beatmap.notes, ...(c.beatmap.sides ? { sides: c.beatmap.sides } : {}), ...(c.beatmap.dynamics ? { dynamics: c.beatmap.dynamics } : {}), ...(c.beatmap.cues ? { cues: c.beatmap.cues } : {}) }));
       const cues = song.charts.reduce((n, c) => n + c.skipped.cues, 0);
       const warnings = [`Study copy of Maestro's own chart — it cannot be exported or shared. The game's tempo is uneven, so grid lines may drift; note times are exact.`];
-      if (cues) warnings.push(`${cues} instrument cues are not shown (pointing at an instrument is not in the format).`);
+      if (cues) warnings.push(`${cues} circles (cues) for musicians outside our list, such as choirs and soloists, are not shown.`);
       const ogg = song.ogg;
       return {
         project,

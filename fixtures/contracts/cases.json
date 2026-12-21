@@ -312,6 +312,34 @@
       ]
     },
     {
+      "name": "beatmap-bad-cue-instrument",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-cue-instrument.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-cues-unsorted",
+      "kind": "beatmap",
+      "path": "files/beatmap-cues-unsorted.json",
+      "valid": false,
+      "codes": [
+        "E_NOTES_UNSORTED"
+      ]
+    },
+    {
+      "name": "beatmap-cue-past-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-cue-past-end.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
       "name": "beatmap-dynamics-past-end",
       "kind": "beatmap",
       "path": "files/beatmap-dynamics-past-end.json",

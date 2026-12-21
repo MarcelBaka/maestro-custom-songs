@@ -1,10 +1,12 @@
 import type { PlayAlong } from "../core/play-along";
-import type { Dynamics, Note } from "../core/types";
-import { SIDE_NAMES } from "../core/types";
-import { CANVAS_H, DYNAMICS_LOOK, LANES, ROW_ORDER, theme } from "./waveform";
+import type { Cue, Dynamics, Note } from "../core/types";
+import { CUE_NAMES, SIDE_NAMES } from "../core/types";
+import { CANVAS_H, drawRing, DYNAMICS_LOOK, LANES, ROW_ORDER, theme } from "./waveform";
 
 /** How long a gesture is visible before it reaches the hit line. */
 export const LEAD_MS = 1600;
+/** How long a circle closes before the player has to point (about a second in the game). */
+export const RING_MS = 1000;
 
 export interface Flash { lane: number; text: string; color: string; at: number }
 
@@ -12,7 +14,7 @@ export interface Flash { lane: number; text: string; color: string; at: number }
  * Game-style preview: gestures fall towards a hit line, one column per gesture (Up, Left, Right, Down).
  * An approximation to feel the map's rhythm and density — not the real Maestro presentation.
  */
-export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; positionMs: number; play: PlayAlong | null; flashes: Flash[]; now: number; dynamics?: Dynamics[] }): void {
+export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; positionMs: number; play: PlayAlong | null; flashes: Flash[]; now: number; dynamics?: Dynamics[]; cues?: Cue[] }): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = CANVAS_H;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -69,7 +71,7 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     const y = hitY - (dt / LEAD_MS) * (hitY - topY);
     const cx = colX(n.lane);
     g.globalAlpha = j === "miss" ? 0.3 : 1;
-    const half = n.low ? 14 : 20;
+    const half = 20;
     if (n.accent) {
       g.strokeStyle = "#f5c518";
       g.lineWidth = 5;
@@ -110,6 +112,29 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     g.fillText(f.text, cx, hitY - 40 - age / 20);
     g.globalAlpha = 1;
   }
+  // long lines run on their own track beside the notes, as in the game
+  const trackX = left + total + 60;
+  for (const d of s.dynamics ?? []) {
+    const y1 = hitY - ((d.t - s.positionMs) / LEAD_MS) * (hitY - topY), y0 = hitY - ((Math.max(d.endT, d.t + 60) - s.positionMs) / LEAD_MS) * (hitY - topY);
+    const bottom = Math.min(hitY, y1), top = Math.max(0, y0);
+    if (bottom <= top) continue;
+    g.globalAlpha = d.t <= s.positionMs ? 0.95 : 0.55;
+    g.fillStyle = DYNAMICS_LOOK[d.kind].color();
+    g.beginPath();
+    g.roundRect(trackX - 26, top, 52, bottom - top, 6);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  // circles: the outer ring closes on the inner one; point at those musicians when they meet
+  for (const c of s.cues ?? []) {
+    const dt = c.t - s.positionMs;
+    if (dt > RING_MS || dt < -200) continue;
+    const x = left - 80, y = 130;
+    drawRing(g, x, y, 14 + 40 * Math.max(0, dt / RING_MS), 14, dt <= 0 ? theme.ok : theme.text);
+    g.fillStyle = theme.text;
+    g.font = `600 13px ${theme.font}`;
+    g.fillText(CUE_NAMES[c.instrument], x, y + 76);
+  }
   // orchestra: the hold (or release, …) happening now
   const now = (s.dynamics ?? []).filter((d) => d.t <= s.positionMs && s.positionMs <= Math.max(d.endT, d.t + 400));
   now.forEach((d, i) => {
@@ -118,7 +143,7 @@ export function drawPreview(canvas: HTMLCanvasElement, s: { notes: Note[]; posit
     g.beginPath();
     g.roundRect(left + total / 2 - 110, 14 + i * 30, 220, 26, 8);
     g.fill();
-    g.fillStyle = "#ffffff";
+    g.fillStyle = "#10131a";
     g.font = `bold 14px ${theme.font}`;
     g.fillText(`${look.label}${d.side ? ` · ${SIDE_NAMES[d.side]}` : ""}`, left + total / 2, 32 + i * 30);
   });

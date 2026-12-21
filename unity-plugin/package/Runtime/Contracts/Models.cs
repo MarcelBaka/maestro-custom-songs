@@ -34,6 +34,13 @@ namespace Maestro.CustomSongs.Contracts
         public int Side;
     }
 
+    /// <summary>A cue: the player points at these musicians at time T.</summary>
+    public sealed class Cue
+    {
+        public long T;
+        public string Instrument;
+    }
+
     public sealed class Timing
     {
         public double Bpm;
@@ -48,6 +55,7 @@ namespace Maestro.CustomSongs.Contracts
         /// <summary>Optional game elements (empty when the beatmap does not use them).</summary>
         public List<SideChange> Sides = new List<SideChange>();
         public List<Dynamics> Dynamics = new List<Dynamics>();
+        public List<Cue> Cues = new List<Cue>();
     }
 
     public sealed class DifficultyRef

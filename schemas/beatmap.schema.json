@@ -165,6 +165,48 @@
           }
         }
       }
+    },
+    "cues": {
+      "type": "array",
+      "maxItems": 5000,
+      "description": "optional: cues — Maestro's circle closing on some musicians; the player points at them at time t",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "instrument"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "instrument": {
+            "enum": [
+              "tutti",
+              "strings",
+              "violins",
+              "violin1",
+              "violin2",
+              "viola",
+              "cello",
+              "doubleBass",
+              "woodwinds",
+              "flute",
+              "oboe",
+              "clarinet",
+              "bassoon",
+              "brass",
+              "horn",
+              "trumpet",
+              "trombone",
+              "timpani",
+              "cymbals"
+            ]
+          }
+        }
+      }
     }
   }
 }

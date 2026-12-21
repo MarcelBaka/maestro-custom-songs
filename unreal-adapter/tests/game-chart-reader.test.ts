@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
+import { elementIssues } from "../../src/core/orchestra";
+import { CUE_INSTRUMENTS } from "../../src/core/types";
 import { validateBeatmap } from "../../src/core/validate";
 import { convertChart } from "../src/chart-converter";
 import { GameAssets } from "../src/game-assets";
@@ -38,6 +40,10 @@ describe.skipIf(!install || !existsSync(install ?? ""))("reading Maestro's own s
     expect(expert.notes.some((n) => n.accent)).toBe(true);
     expect(expert.sides?.length).toBeGreaterThan(3);
     expect(expert.dynamics?.length).toBeGreaterThan(0);
+    // our instrument list is exactly what this song's charts cue, so every circle is read
+    expect(s.charts.every((c) => c.skipped.cues === 0 && c.beatmap.cues!.length > 0)).toBe(true);
+    expect(new Set(s.charts.flatMap((c) => c.beatmap.cues!.map((x) => x.instrument)))).toEqual(new Set(CUE_INSTRUMENTS));
+    for (const c of s.charts) expect(elementIssues(c.beatmap).filter((i) => /circle/.test(i.message))).toEqual([]); // no circle during a line
   });
 
   it("round-trips: converting the read chart back gives the game's own gestures and types", () => {
