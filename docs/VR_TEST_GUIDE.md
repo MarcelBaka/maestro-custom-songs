@@ -132,4 +132,15 @@ A second custom song (4:38, 326 gestures) played once on Normal from the menu to
 
 Fixed before that run: notes on a beat used to get a second beat less than 1 ms away, and some gestures were not caught; beats are now at least 50 ms apart, as in the game's own charts.
 
-**Not tested yet:** circles (`cues`), long lines beside the notes, criterion 12 (rollback). Status stays `IN_GAME_PARTIAL`.
+Not covered by this run: circles (`cues`) and long lines beside the notes (see the next run).
+
+### 2026-12-22 — build 27226664, player's report
+
+The same song, map 1.1.0 with circles and long lines beside the notes, pak `65536b426035…`. The result is what the player reported after playing; the run was not recorded, so there are no counts.
+
+| Point | Result |
+|---|---|
+| Circles (`cues`) | **PASS** — they register |
+| Long lines beside the notes | **PASS** — they register |
+
+**Not tested yet:** criterion 12 (rollback). Status stays `IN_GAME_PARTIAL`.

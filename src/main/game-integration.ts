@@ -2,7 +2,7 @@
  * IPC for the "Maestro (VR)" tab: detect the game, show compatibility and per-song state, rebuild the pak
  * in a worker process, install/remove/repair/restore it, launch the game through Steam, logs and
  * diagnostics. Installing is always an explicit user action with a confirmation, because the
- * integration is not verified in the game yet.
+ * integration is experimental (IN_GAME_PARTIAL).
  */
 import * as arg from "../core/ipc-args";
 import { BrowserWindow, dialog, ipcMain, shell, app } from "electron";
@@ -281,7 +281,7 @@ export function registerGameIpc(d: Deps) {
         defaultId: 1,
         cancelId: 1,
         message: `Install ${songs.length} song(s) to Maestro?`,
-        detail: `${DEFAULT_PAK_NAME} will be copied to ${resolveLayout(s.gameRoot!).pakDir}\\~mods. The original game files are not modified and the previous version is kept. The integration has not been verified in VR yet. The changes load the next time Maestro starts.`,
+        detail: `${DEFAULT_PAK_NAME} will be copied to ${resolveLayout(s.gameRoot!).pakDir}\\~mods. The original game files are not modified and the previous version is kept. The integration is experimental: songs play in VR, but restoring the game by removing the mod has not been tested there yet. The changes load the next time Maestro starts.`,
       });
       if (answer.response !== 0) throw new Error("Cancelled");
       return installer(s).install(join(buildDir(), DEFAULT_PAK_NAME), songs);

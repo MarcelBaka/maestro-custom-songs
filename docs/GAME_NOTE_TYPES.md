@@ -73,7 +73,7 @@ In the game this is the **circle**: a large ring closes on a small one over the 
 | Section / side | `sides[]` | yes, `ScoreInstruments` (VR and flat screen) |
 | Cues | `cues[]` (since 2026-12-21) | yes, `ScoreCues`, 19 instruments of the template's orchestra |
 
-Built and validated offline against the installed game; not yet seen in a headset.
+Built and validated offline against the installed game. Seen in a headset: ordinary and Low gestures, accents and long lines (2026-12-21, recorded), circles and long lines beside the notes (2026-12-22, the player's report). The meaning of each side angle (§3) is not confirmed there.
 
 Hand: the game does not care which hand makes a gesture (user, 2026-12-20), so the format needs no hand field; "both hands" is the Accent type.
 
