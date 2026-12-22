@@ -65,6 +65,30 @@ describe("auto-map", () => {
     for (let i = 1; i < easy.length; i++) expect(easy[i]!.t - easy[i - 1]!.t).toBeGreaterThanOrEqual(499);
   });
 
+  it("gives a soft intro a steady pulse, but leaves silence empty", () => {
+    // regression: a sung intro without clear attacks got no notes, so the player waited 20 s for the first one
+    const { samples: hits } = beats({ bpm: 120, offsetMs: 0, seconds: 6 });
+    const seconds = 24, out = new Float32Array(SR * seconds);
+    let seed = 3;
+    for (let i = 0; i < out.length; i++) { seed = (seed * 1103515245 + 12345) % 2147483648; out[i] = ((seed / 2147483648) - 0.5) * 0.0002; } // 0-6 s: dither only
+    for (let i = SR * 6; i < SR * 18; i++) { // 6-18 s: a swell of voices with vibrato
+      const t = i / SR, env = Math.min(1, (t - 6) / 2);
+      for (const hz of [220, 330, 440, 660]) out[i]! += 0.06 * env * Math.sin(2 * Math.PI * hz * t + 4 * Math.sin(2 * Math.PI * 5 * t));
+    }
+    out.set(hits, SR * 18);
+    const a = analyzeOnsets(out, SR);
+    const timing = { bpm: 120, offsetMs: 0, snap: 4 as const };
+    for (const density of ["easy", "normal", "hard"] as const) {
+      const t = autoMap(a, timing, { density, durationMs: seconds * 1000 }).map((n) => n.t);
+      expect(t.filter((x) => x < 5000)).toEqual([]);
+      const intro = t.filter((x) => x >= 7000 && x < 18000);
+      expect(intro[0]).toBeLessThanOrEqual(8500);
+      for (let i = 1; i < intro.length; i++) expect(intro[i]! - intro[i - 1]!).toBeLessThanOrEqual(4000);
+      expect(intro.every((x) => x % 500 === 0 || density !== "easy")).toBe(true);
+      expect(new Set(t).size).toBe(t.length);
+    }
+  });
+
   it("returns nothing for silence", () => {
     expect(autoMap(analyzeOnsets(new Float32Array(SR * 3), SR), { bpm: 120, offsetMs: 0, snap: 4 }, { density: "hard", durationMs: 3000 })).toEqual([]);
   });

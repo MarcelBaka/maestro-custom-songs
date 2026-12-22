@@ -250,6 +250,106 @@
       "audioDurationMs": 2000
     },
     {
+      "name": "beatmap-game-elements-valid",
+      "kind": "beatmap",
+      "path": "files/beatmap-game-elements-valid.json",
+      "valid": true,
+      "codes": [],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-bad-accent",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-accent.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-accent-and-low",
+      "kind": "beatmap",
+      "path": "files/beatmap-accent-and-low.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-bad-side",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-side.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-bad-dynamics-kind",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-dynamics-kind.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-sides-unsorted",
+      "kind": "beatmap",
+      "path": "files/beatmap-sides-unsorted.json",
+      "valid": false,
+      "codes": [
+        "E_NOTES_UNSORTED"
+      ]
+    },
+    {
+      "name": "beatmap-dynamics-backwards",
+      "kind": "beatmap",
+      "path": "files/beatmap-dynamics-backwards.json",
+      "valid": false,
+      "codes": [
+        "E_HOLD_DURATION"
+      ]
+    },
+    {
+      "name": "beatmap-bad-cue-instrument",
+      "kind": "beatmap",
+      "path": "files/beatmap-bad-cue-instrument.json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ]
+    },
+    {
+      "name": "beatmap-cues-unsorted",
+      "kind": "beatmap",
+      "path": "files/beatmap-cues-unsorted.json",
+      "valid": false,
+      "codes": [
+        "E_NOTES_UNSORTED"
+      ]
+    },
+    {
+      "name": "beatmap-cue-past-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-cue-past-end.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-dynamics-past-end",
+      "kind": "beatmap",
+      "path": "files/beatmap-dynamics-past-end.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
       "name": "index-valid",
       "kind": "index",
       "path": "files/index-valid.json",

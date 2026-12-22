@@ -22,7 +22,7 @@ describe("Maestro checks while mapping", () => {
       tap(1050, 0),
       tap(2000, 3),
     ]);
-    const kinds = (t: number) => issues.filter((i) => i.t === t).map((i) => i.kind);
+    const kinds = (t: number) => issues.filter((i) => i.t === t && i.kind !== "style").map((i) => i.kind);
     expect(kinds(0)).toEqual([]);
     expect(kinds(500)).toEqual(["hold"]);
     expect(kinds(1000)).toEqual(["chord", "chord", "chord", "chord"]);
@@ -30,8 +30,8 @@ describe("Maestro checks while mapping", () => {
     expect(kinds(2000)).toEqual([]);
     expect(issues.filter(blocksGame)).toHaveLength(5); // dense is only a warning
   });
-  it("accepts up to three notes at once", () => {
-    expect(maestroIssues([tap(0, 0), tap(0, 1), tap(0, 2)])).toEqual([]);
+  it("accepts up to three notes at once (mixed directions only warn)", () => {
+    expect(maestroIssues([tap(0, 0), tap(0, 1), tap(0, 2)]).filter(blocksGame)).toEqual([]);
   });
 });
 

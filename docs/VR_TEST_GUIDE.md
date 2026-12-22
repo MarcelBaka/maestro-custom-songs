@@ -86,3 +86,61 @@ Then start the game and check that the song is gone and everything else works. T
 | 6 FAIL | SoundWave/SoundCue | diagnostics + a description of the sound |
 | 7–8 not as expected | the count-in (`NumInitialBeatsToSkip`) or token presentation | write down what you saw; the gesture profile gets corrected |
 | all PASS | — | build 27226664 is marked verified in game; the gesture profile as confirmed |
+
+## Results
+
+### 2026-12-20 — first headset session (by the user)
+
+Pak `879d3f94…` (SHA-256 checked before the session), installed through the app; Maestro started from Steam with SteamVR. Steam online/offline was not recorded.
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | Maestro starts without crashing | PASS |
+| 2 | "Custom Song Test" appears in the menu (once) | PASS |
+| 3 | The original songs are still available | PASS |
+| 4 | A difficulty can be chosen | PASS |
+| 5 | The concert starts | PASS |
+| 6 | Our own audio is heard | **FAIL** — silence (no Dvořák either) |
+| 7 | Gestures at the right moments | PASS |
+| 8 | Gestures in sync, directions alternating | PASS |
+| 9 | The concert ends (applause) | PASS |
+| 10 | Back to the menu | PASS |
+| 11 | Starting the song again works | PASS |
+| 12 | Rollback restores the original game | NOT_RUN |
+
+Conclusions: build 27226664 mounts `~mods` paks and reads the `DA_Tracks` overlay; the chart (beats, count-in, tokens, applause) is read as generated, and the `HashSignature` we write is accepted (or not checked). Open: the SoundWave/SoundCue path (criterion 6), then criterion 12. Status: `IN_GAME_PARTIAL`.
+
+#### Criterion 6 (silence) — what was ruled out offline
+
+- The audio in the pak is fine: the Ogg extracted from `SW_MCS_mcs_test_001` decodes as 44 s Vorbis, 48 kHz stereo, mean −17.8 dB, peak −5.2 dB.
+- The SoundWave has the same layout as the game's Dvořák wave: same properties (Volume 1.4, PlayWhenSilent, 48 kHz, 2 channels), same bulk flags (`0x48`, inline), and the payload offset equals the header size plus the Ogg position in `.uexp`, exactly as in the original.
+- The SoundCue keeps the game's graph (attenuation, mixer, `Roto` and `Fade` crossfades); both wave players point to our wave.
+- The game writes no logs in this build (`%LOCALAPPDATA%\Maestro\Saved` holds only settings and the save), so there is no error to read.
+
+**Cause, found on 2026-12-21:** the sound cue also holds a hard reference (an import) to its wave. The import kept the template's object name, so it named a wave that does not exist in our package. The generator now renames the import with its object, and the validator refuses a pak with an import that leads nowhere.
+
+### 2026-12-21 — build 27226664, recorded run
+
+A second custom song (4:38, 326 gestures) played once on Normal from the menu to the score screen, pak `b9627824…`, recorded from the game window and compared with the chart.
+
+| Point | Result |
+|---|---|
+| Our own audio (criterion 6) | **PASS** — the recording matches the song at a constant offset from start to end |
+| Menu | a song whose id ends in a number (`_2020`) was missing before; it is listed since asset names no longer end in one |
+| Gestures | 31 of 326 missed: ordinary 11 of 283, small blue `low` notes 19 of 38, accents 1 of 5. A missed gesture turns into a red triangle under the line |
+| Long lines | drawn yellow (`sustain`) and blue (`contain`); on the notes' own side they hid the notes, so they now go beside them |
+
+Fixed before that run: notes on a beat used to get a second beat less than 1 ms away, and some gestures were not caught; beats are now at least 50 ms apart, as in the game's own charts.
+
+Not covered by this run: circles (`cues`) and long lines beside the notes (see the next run).
+
+### 2026-12-22 — build 27226664, player's report
+
+The same song, map 1.1.0 with circles and long lines beside the notes, pak `65536b426035…`. The result is what the player reported after playing; the run was not recorded, so there are no counts.
+
+| Point | Result |
+|---|---|
+| Circles (`cues`) | **PASS** — they register |
+| Long lines beside the notes | **PASS** — they register |
+
+**Not tested yet:** criterion 12 (rollback). Status stays `IN_GAME_PARTIAL`.

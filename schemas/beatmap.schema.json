@@ -4,17 +4,46 @@
   "title": "Maestro custom song beatmap (<difficulty>.beatmap.json)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["formatVersion", "timing", "notes"],
+  "required": [
+    "formatVersion",
+    "timing",
+    "notes"
+  ],
   "properties": {
-    "formatVersion": { "const": 1 },
+    "formatVersion": {
+      "const": 1
+    },
     "timing": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bpm", "offsetMs", "snap"],
+      "required": [
+        "bpm",
+        "offsetMs",
+        "snap"
+      ],
       "properties": {
-        "bpm": { "type": "number", "minimum": 20, "maximum": 400 },
-        "offsetMs": { "type": "number", "minimum": -10000, "maximum": 10000 },
-        "snap": { "enum": [1, 2, 3, 4, 6, 8, 12, 16] }
+        "bpm": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 400
+        },
+        "offsetMs": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "snap": {
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            6,
+            8,
+            12,
+            16
+          ]
+        }
       }
     },
     "notes": {
@@ -23,12 +52,159 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["t", "lane", "type"],
+        "required": [
+          "t",
+          "lane",
+          "type"
+        ],
         "properties": {
-          "t": { "type": "integer", "minimum": 0 },
-          "lane": { "type": "integer", "minimum": 0, "maximum": 3 },
-          "type": { "enum": ["tap", "hold"] },
-          "durationMs": { "type": "integer", "minimum": 1 }
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lane": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "0=Down, 1=Left, 2=Right, 3=Up, 4=DownLeft, 5=DownRight (4 and 5: optional, Maestro uses them in accents)"
+          },
+          "type": {
+            "enum": [
+              "tap",
+              "hold"
+            ]
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "accent": {
+            "enum": [
+              2,
+              3
+            ],
+            "description": "optional: the gesture is made with both hands — Maestro's yellow accent; the direction counts 2 or 3 times"
+          },
+          "low": {
+            "const": true,
+            "description": "optional: the gesture is made with the hand held low (Maestro's Low type); only on a beat with a single gesture"
+          }
+        }
+      }
+    },
+    "sides": {
+      "type": "array",
+      "maxItems": 2000,
+      "description": "optional: which side of the orchestra plays, from time t on",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "side"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "side": {
+            "enum": [
+              40,
+              65,
+              90,
+              115,
+              140,
+              165
+            ],
+            "description": "orchestra section position in Maestro (Score_400_<side>); 90 is the centre"
+          }
+        }
+      }
+    },
+    "dynamics": {
+      "type": "array",
+      "maxItems": 5000,
+      "description": "optional: what an orchestra section does over a span — sustain (hold), cut (release), contain (hold low), crescendo, decrescendo",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "endT",
+          "kind"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endT": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "enum": [
+              "sustain",
+              "cut",
+              "contain",
+              "crescendo",
+              "decrescendo"
+            ]
+          },
+          "side": {
+            "enum": [
+              40,
+              65,
+              90,
+              115,
+              140,
+              165
+            ],
+            "description": "orchestra section position in Maestro (Score_400_<side>); 90 is the centre"
+          }
+        }
+      }
+    },
+    "cues": {
+      "type": "array",
+      "maxItems": 5000,
+      "description": "optional: cues — Maestro's circle closing on some musicians; the player points at them at time t",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "t",
+          "instrument"
+        ],
+        "properties": {
+          "t": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "instrument": {
+            "enum": [
+              "tutti",
+              "strings",
+              "violins",
+              "violin1",
+              "violin2",
+              "viola",
+              "cello",
+              "doubleBass",
+              "woodwinds",
+              "flute",
+              "oboe",
+              "clarinet",
+              "bassoon",
+              "brass",
+              "horn",
+              "trumpet",
+              "trombone",
+              "timpani",
+              "cymbals"
+            ]
+          }
         }
       }
     }

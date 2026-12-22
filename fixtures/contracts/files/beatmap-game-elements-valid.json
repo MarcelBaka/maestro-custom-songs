@@ -1,0 +1,71 @@
+{
+  "formatVersion": 1,
+  "timing": {
+    "bpm": 120,
+    "offsetMs": 0,
+    "snap": 4
+  },
+  "notes": [
+    {
+      "t": 100,
+      "lane": 3,
+      "type": "tap",
+      "accent": 2
+    },
+    {
+      "t": 500,
+      "lane": 4,
+      "type": "tap"
+    },
+    {
+      "t": 500,
+      "lane": 5,
+      "type": "tap"
+    },
+    {
+      "t": 900,
+      "lane": 0,
+      "type": "tap",
+      "low": true
+    }
+  ],
+  "sides": [
+    {
+      "t": 0,
+      "side": 90
+    },
+    {
+      "t": 800,
+      "side": 40
+    }
+  ],
+  "dynamics": [
+    {
+      "t": 200,
+      "endT": 700,
+      "kind": "sustain"
+    },
+    {
+      "t": 700,
+      "endT": 700,
+      "kind": "cut",
+      "side": 90
+    },
+    {
+      "t": 1000,
+      "endT": 1500,
+      "kind": "contain",
+      "side": 140
+    }
+  ],
+  "cues": [
+    {
+      "t": 100,
+      "instrument": "tutti"
+    },
+    {
+      "t": 900,
+      "instrument": "doubleBass"
+    }
+  ]
+}

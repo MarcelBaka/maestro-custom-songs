@@ -16,10 +16,14 @@ import { makeSineWav } from "../core/wav";
 import { safeUnzip } from "../core/zip";
 import type { AudioFilePayload, DroppedResult, OpenedProject, Result, Settings } from "../shared/api";
 import { registerGameIpc } from "./game-integration";
+import { registerUpdater } from "./updater";
 
 const SMOKE = process.argv.includes("--smoke-test");
 // Isolated data folder for automated runs (smoke tests), so they never touch the user's settings.
-if (process.env.MCS_USER_DATA) app.setPath("userData", process.env.MCS_USER_DATA);
+// One data folder for every way the app runs (npm start, the portable folder, the installed app — whose
+// product name would otherwise give it a different folder): settings, game receipts, backups and recovery
+// copies survive installing and updating.
+app.setPath("userData", process.env.MCS_USER_DATA || join(app.getPath("appData"), "maestro-custom-songs"));
 const AUDIO_FILTER = { name: "Audio (OGG, MP3, WAV)", extensions: ["ogg", "mp3", "wav"] };
 const ZIP_FILTER = { name: "Song package (ZIP)", extensions: ["zip"] };
 const PROJECT_FILTER = { name: "Maestro Custom Songs project", extensions: [PROJECT_EXTENSION.slice(1)] };
@@ -509,6 +513,7 @@ function createWindow() {
     height: 820,
     show: !SMOKE,
     title: "Maestro Custom Songs",
+    icon: join(__dirname, "icon.png"),
     backgroundColor: "#15171c",
     webPreferences: {
       preload: join(__dirname, "preload.js"),
@@ -543,6 +548,8 @@ function createWindow() {
     app.exit(2);
   }, Number(process.env.MCS_SMOKE_TIMEOUT_MS) || 60_000); // CI runners are slower: they set a longer limit
 }
+
+registerUpdater(() => win, { disabled: SMOKE || !!process.env.MCS_NO_UPDATE_CHECK });
 
 app.whenReady().then(async () => {
   // finish or roll back transactions interrupted by a crash, under the CustomSongs lock

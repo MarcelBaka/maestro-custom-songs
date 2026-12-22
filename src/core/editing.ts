@@ -40,7 +40,8 @@ export function notesInBox(notes: Note[], fromMs: number, toMs: number, lanes: S
 }
 
 /** Lane of the mirrored gesture: Up ↔ Down, Left ↔ Right (lanes 0=Down, 1=Left, 2=Right, 3=Up). */
-export const MIRROR_LANE = [3, 2, 1, 0] as const;
+/** Mirror: Down↔Up, Left↔Right, DownLeft↔DownRight. */
+export const MIRROR_LANE = [3, 2, 1, 0, 5, 4] as const;
 
 /** Applies `change` to the selected notes; a changed note that lands on another note replaces it. */
 function transform(notes: Note[], keys: Set<string>, change: (n: Note) => Note): { notes: Note[]; keys: Set<string> } {
@@ -83,4 +84,31 @@ export function pasteNotes(notes: Note[], clip: Note[], atMs: number, durationMs
     keys.add(noteKey(n));
   }
   return { notes: out, keys };
+}
+
+export type NoteStyle = "normal" | "accent2" | "accent3";
+
+/** Sets how the selected notes are conducted: normal or both hands (×2, ×3). Holds stay as they are. */
+export function styleNotes(notes: Note[], keys: Set<string>, style: NoteStyle): Note[] {
+  return notes.map((n) => {
+    if (!keys.has(noteKey(n))) return n;
+    const { accent: _a, low: _l, ...base } = n;
+    if (style === "accent2") return { ...base, accent: 2 };
+    if (style === "accent3") return { ...base, accent: 3 };
+    return base;
+  });
+}
+
+/**
+ * The editor has no low notes (Maestro's small blue ones: players miss about half of them). Files may still
+ * contain them, so they are taken out when a file is opened. Returns how many were removed.
+ */
+export function dropLowNotes(difficulties: Array<{ notes: Note[] }>): number {
+  let n = 0;
+  for (const d of difficulties) {
+    const kept = d.notes.filter((x) => !x.low);
+    n += d.notes.length - kept.length;
+    d.notes = kept;
+  }
+  return n;
 }

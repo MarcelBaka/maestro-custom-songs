@@ -2,7 +2,7 @@
  * IPC for the "Maestro (VR)" tab: detect the game, show compatibility and per-song state, rebuild the pak
  * in a worker process, install/remove/repair/restore it, launch the game through Steam, logs and
  * diagnostics. Installing is always an explicit user action with a confirmation, because the
- * integration is not verified in the game yet.
+ * integration is experimental (IN_GAME_PARTIAL).
  */
 import * as arg from "../core/ipc-args";
 import { BrowserWindow, dialog, ipcMain, shell, app } from "electron";
@@ -19,7 +19,13 @@ import { DEFAULT_PAK_NAME } from "../../unreal-adapter/src/pak-builder";
 import type { AppBuildResult } from "../../unreal-adapter/src/song-builder";
 import { songStates, type LastBuild } from "../../unreal-adapter/src/song-states";
 import { findMaestro, MAESTRO_LAUNCH_URL } from "../../unreal-adapter/src/steam";
-import type { GameOverview, Result, Settings } from "../shared/api";
+import { GameAssets } from "../../unreal-adapter/src/game-assets";
+import { listGameSongs, readGameSong, type GameSongEntry } from "../../unreal-adapter/src/game-chart-reader";
+import { getProfile } from "../../unreal-adapter/src/gesture-mapper";
+import { sha256Hex } from "../core/hash";
+import { newProject } from "../core/project";
+import { MAESTRO_ORIGINAL_TAG } from "../core/types";
+import type { GameOverview, OpenedProject, Result, Settings } from "../shared/api";
 import { BuildCoordinator } from "./build-coordinator";
 
 interface Deps {
@@ -76,6 +82,22 @@ async function guard<T>(fn: () => Promise<T>): Promise<Result<T>> {
     return fail(e);
   }
 }
+
+/** The game's paks, read once per Maestro folder (reading the indexes takes a moment). */
+let gameAssets: { root: string; g: GameAssets; songs: GameSongEntry[] } | null = null;
+async function gameSongs(s: Settings) {
+  const st = await installer(s).status();
+  if (st.compat === "NOT_FOUND") throw new GameInstallError("E_GAME_NOT_FOUND", "Maestro not found — use Detect Game on the Maestro (VR) tab first");
+  if (!st.profile) throw new GameInstallError("E_INCOMPATIBLE_BUILD", "this Maestro build is not supported (the game was probably updated)");
+  let cached = gameAssets;
+  if (!cached || cached.root !== s.gameRoot) {
+    const g = new GameAssets(resolveLayout(s.gameRoot!).pakDir);
+    cached = gameAssets = { root: s.gameRoot!, g, songs: listGameSongs(g) };
+  }
+  return { ...cached, profile: getProfile(st.profile.gestureProfile) };
+}
+
+const LEVELS = { Easy: 3, Medium: 6, Hard: 9, Expert: 12 } as const;
 
 export function registerGameIpc(d: Deps) {
   async function overview(): Promise<GameOverview> {
@@ -194,6 +216,43 @@ export function registerGameIpc(d: Deps) {
     }),
   );
 
+  // ---- Maestro's own songs, opened read-only as study copies (never exported, see MAESTRO_ORIGINAL_TAG)
+  ipcMain.handle("game:listOriginalSongs", () => guard(async () => (await gameSongs(d.loadSettings())).songs));
+  ipcMain.handle("game:openOriginalSong", (_e, trackArg: unknown) =>
+    guard(async (): Promise<OpenedProject> => {
+      const track = arg.str(trackArg, "song", 512);
+      const { g, songs, profile } = await gameSongs(d.loadSettings());
+      if (!songs.some((x) => x.track === track)) throw new Error("not a song of the installed game");
+      const song = readGameSong(g, track, profile);
+      const folder = track.split("/").slice(-2, -1)[0]!;
+      const project = newProject();
+      project.meta = {
+        id: `maestro-${folder.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`.slice(0, 64),
+        title: song.entry.title,
+        artist: song.entry.composer || "Maestro",
+        mapper: "Maestro (original chart, study copy)",
+        version: "1.0.0",
+        tags: [MAESTRO_ORIGINAL_TAG],
+      };
+      project.timing = { ...song.charts[3]!.beatmap.timing };
+      project.audio = song.ogg ? { path: "game audio (not saved)", durationMs: song.durationMs, sha256: sha256Hex(new Uint8Array(song.ogg)) } : null;
+      project.difficulties = song.charts.map((c) => ({ id: c.slot.toLowerCase(), name: c.slot, level: LEVELS[c.slot], notes: c.beatmap.notes, ...(c.beatmap.sides ? { sides: c.beatmap.sides } : {}), ...(c.beatmap.dynamics ? { dynamics: c.beatmap.dynamics } : {}), ...(c.beatmap.cues ? { cues: c.beatmap.cues } : {}) }));
+      const cues = song.charts.reduce((n, c) => n + c.skipped.cues, 0);
+      const warnings = [`Study copy of Maestro's own chart — it cannot be exported or shared. The game's tempo is uneven, so grid lines may drift; note times are exact.`];
+      if (cues) warnings.push(`${cues} circles (cues) for musicians outside our list, such as choirs and soloists, are not shown.`);
+      const ogg = song.ogg;
+      return {
+        project,
+        path: null,
+        // the game's audio stays in memory: no path, so it can never be exported or written by Save
+        audio: ogg ? { path: "", name: `${song.entry.title} (from the game)`, bytes: ogg.buffer.slice(ogg.byteOffset, ogg.byteOffset + ogg.byteLength) as ArrayBuffer } : null,
+        source: `${song.entry.title} (Maestro)`,
+        warnings,
+        coverDataUrl: null,
+      };
+    }),
+  );
+
   /** Called by the renderer after any change on the Mods tab. */
   ipcMain.handle("game:songsChanged", () =>
     guard(async () => {
@@ -222,7 +281,7 @@ export function registerGameIpc(d: Deps) {
         defaultId: 1,
         cancelId: 1,
         message: `Install ${songs.length} song(s) to Maestro?`,
-        detail: `${DEFAULT_PAK_NAME} will be copied to ${resolveLayout(s.gameRoot!).pakDir}\\~mods. The original game files are not modified and the previous version is kept. The integration has not been verified in VR yet. The changes load the next time Maestro starts.`,
+        detail: `${DEFAULT_PAK_NAME} will be copied to ${resolveLayout(s.gameRoot!).pakDir}\\~mods. The original game files are not modified and the previous version is kept. The integration is experimental: songs play in VR, but restoring the game by removing the mod has not been tested there yet. The changes load the next time Maestro starts.`,
       });
       if (answer.response !== 0) throw new Error("Cancelled");
       return installer(s).install(join(buildDir(), DEFAULT_PAK_NAME), songs);

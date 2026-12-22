@@ -1,7 +1,9 @@
+import { cleanNote, gameElements } from "./beatmap-io";
 import { CustomSongsError, type ValidationIssue } from "./errors";
 import { sha256Hex } from "./hash";
 import { sortNotes, type ProjectFile } from "./project";
 import type { Beatmap, SongManifest } from "./types";
+import { MAESTRO_ORIGINAL_TAG } from "./types";
 import { validatePackageFiles } from "./validate";
 import { buildZip, safeUnzip } from "./zip";
 
@@ -53,13 +55,18 @@ export function buildPackageFiles(project: ProjectFile, audio: Uint8Array | null
     audio: { file: audioFile, sha256: audio ? sha256Hex(audio) : PLACEHOLDER_SHA, durationMs: Math.floor(project.audio?.durationMs ?? 1) },
     difficulties: project.difficulties.map((d) => ({ id: d.id, name: d.name, file: `${d.id}.beatmap.json`, level: d.level })),
   };
+  // a chart read from the game belongs to the game's makers: study it in the editor, never package or share it
+  if (project.meta.tags?.includes(MAESTRO_ORIGINAL_TAG)) {
+    issues.push({ code: "E_SCHEMA", path: "song.json/tags", message: "this is Maestro's own chart (study copy) — it cannot be exported or shared; start a new project for your own song" });
+  }
   const files = new Map<string, Uint8Array>();
   files.set("song.json", json(manifest));
   for (const d of project.difficulties) {
     const bm: Beatmap = {
       formatVersion: 1,
       timing: { ...project.timing },
-      notes: sortNotes(d.notes).map((n) => (n.type === "hold" ? { t: n.t, lane: n.lane, type: n.type, durationMs: n.durationMs as number } : { t: n.t, lane: n.lane, type: n.type })),
+      notes: sortNotes(d.notes).map(cleanNote),
+      ...gameElements(d),
     };
     files.set(`${d.id}.beatmap.json`, json(bm));
   }

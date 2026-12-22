@@ -7,10 +7,15 @@
  * 2. estimateTempo: autocorrelation of the flux gives the beat period, the strongest phase gives the offset.
  * 3. autoMap: flux peaks become notes snapped to the beat grid, thinned to the chosen density; the band with
  *    the most new energy picks the lane (low → Down, low-mid → Left, high-mid → Right, high → Up).
+ *    Longer stretches without clear attacks (soft intros, sustained strings) get a steady pulse, so the
+ *    player is not left waiting while the music plays.
+ * 4. autoElements: long lines (yellow in loud stretches, blue in quiet ones) and circles on strong bar starts,
+ *    placed by the rules of the game's own charts (see orchestra.ts).
  * The result is a starting point to edit, not a finished map.
  */
 import { sortNotes } from "./project";
-import type { Note, Timing } from "./types";
+import { lineSideFor, sideAt } from "./orchestra";
+import type { Cue, CueInstrument, Dynamics, Note, SideChange, Timing } from "./types";
 
 export interface OnsetAnalysis {
   /** Milliseconds between frames. */
@@ -21,6 +26,8 @@ export interface OnsetAnalysis {
   flux: Float32Array;
   /** Flux per frame in the four lane bands, frame-major: bands[frame * 4 + band]. */
   bands: Float32Array;
+  /** Loudness (RMS) per frame, normalized to 0..1. */
+  level: Float32Array;
 }
 
 export type Density = "easy" | "normal" | "hard";
@@ -87,11 +94,13 @@ export function analyzeOnsets(samples: Float32Array, sampleRate: number): OnsetA
   for (let k = 1; k < half; k++) binsPerBand[bandOf[k]!]!++;
   const flux = new Float32Array(frames);
   const bands = new Float32Array(frames * 4);
+  const level = new Float32Array(frames);
   let prev = new Float64Array(half);
   const re = new Float64Array(FFT_SIZE), im = new Float64Array(FFT_SIZE);
   for (let f = 0; f < frames; f++) {
     const start = f * hop;
-    for (let i = 0; i < FFT_SIZE; i++) { re[i] = samples[start + i]! * window[i]!; im[i] = 0; }
+    for (let i = 0; i < FFT_SIZE; i++) { const x = samples[start + i]!; level[f]! += x * x; re[i] = x * window[i]!; im[i] = 0; }
+    level[f] = Math.sqrt(level[f]! / FFT_SIZE);
     fft(re, im);
     const mag = new Float64Array(half);
     let total = 0;
@@ -107,7 +116,9 @@ export function analyzeOnsets(samples: Float32Array, sampleRate: number): OnsetA
   let max = 0;
   for (const v of flux) max = Math.max(max, v);
   if (max > 0) for (let f = 0; f < frames; f++) flux[f]! /= max;
-  return { hopMs: (hop / sampleRate) * 1000, centerMs: (FFT_SIZE / 2 / sampleRate) * 1000, flux, bands };
+  const loudest = level.reduce((m, v) => Math.max(m, v), 0);
+  if (loudest > 0) for (let f = 0; f < frames; f++) level[f]! /= loudest;
+  return { hopMs: (hop / sampleRate) * 1000, centerMs: (FFT_SIZE / 2 / sampleRate) * 1000, flux, bands, level };
 }
 
 export interface Peak { ms: number; strength: number; frame: number }
@@ -205,6 +216,42 @@ function interp(arr: Float32Array, x: number): number {
   return arr[i]! * (1 - f) + arr[i + 1]! * f;
 }
 
+/** A stretch this long without notes is filled when music plays in it. */
+const MAX_GAP_MS = 4000;
+/** Mean flux above this is music, below it silence (or a held, unchanging tone). */
+const AUDIBLE_FLUX = 0.03;
+
+/**
+ * A pulse every `everyMs` (a multiple of the grid step) for long stretches where music plays but no attack was
+ * found. `slots` are all detected attacks, before thinning: a stretch thinned on purpose is not filled again.
+ */
+function gapPulse(a: OnsetAnalysis, slots: Map<number, Peak>, timing: Timing, step: number, everyMs: number, durationMs: number): Array<[number, Peak]> {
+  const added: Array<[number, Peak]> = [];
+  const every = Math.max(1, Math.round(everyMs / step));
+  const timeOf = (k: number) => timing.offsetMs + k * step;
+  const audible = (ms: number) => {
+    const c = (ms - a.centerMs) / a.hopMs, r = 500 / a.hopMs;
+    let sum = 0, count = 0;
+    for (let f = Math.max(0, Math.round(c - r)); f <= Math.min(a.flux.length - 1, Math.round(c + r)); f++) { sum += a.flux[f]!; count++; }
+    return count > 0 && sum / count >= AUDIBLE_FLUX;
+  };
+  const taken = [...slots.keys()].sort((x, y) => x - y);
+  const first = Math.ceil(-timing.offsetMs / step), end = Math.floor((durationMs - 1 - timing.offsetMs) / step);
+  const edges = [first - 1, ...taken, end + 1];
+  for (let i = 1; i < edges.length; i++) {
+    const from = edges[i - 1]!, to = edges[i]!;
+    if ((to - from) * step <= MAX_GAP_MS) continue;
+    // whole multiples of the pulse, so the filled notes fall on beats
+    for (let k = Math.ceil((from + 1) / every) * every; k < to; k += every) {
+      if (k - from < every && from >= first) continue; // keep a distance to the notes on both sides
+      if (to - k < every && to <= end) continue;
+      const ms = timeOf(k);
+      if (audible(ms)) added.push([k, { ms, strength: 0, frame: Math.max(0, Math.min(a.flux.length - 1, Math.round((ms - a.centerMs) / a.hopMs))) }]);
+    }
+  }
+  return added;
+}
+
 /** Notes from the detected onsets, snapped to the beat grid and thinned to the chosen density. */
 export function autoMap(a: OnsetAnalysis, timing: Timing, opts: { density: Density; durationMs: number }): Note[] {
   const { perBeat, perSecond } = DENSITY[opts.density];
@@ -219,7 +266,9 @@ export function autoMap(a: OnsetAnalysis, timing: Timing, opts: { density: Densi
     if (!cur || p.strength > cur.strength) slots.set(k, p);
   }
   const maxNotes = Math.max(1, Math.floor((opts.durationMs / 1000) * perSecond));
-  const chosen = [...slots.entries()].sort((x, y) => y[1].strength - x[1].strength).slice(0, maxNotes).sort((x, y) => x[0] - y[0]);
+  const kept = [...slots.entries()].sort((x, y) => y[1].strength - x[1].strength).slice(0, maxNotes);
+  const beat = 60000 / timing.bpm;
+  const chosen = [...kept, ...gapPulse(a, slots, timing, step, opts.density === "easy" ? 2 * beat : beat, opts.durationMs)].sort((x, y) => x[0] - y[0]);
   const notes: Note[] = [];
   let last = -1, repeat = 0;
   for (const [k, p] of chosen) {
@@ -234,4 +283,92 @@ export function autoMap(a: OnsetAnalysis, timing: Timing, opts: { density: Densi
     notes.push({ t: Math.round(timing.offsetMs + k * step), lane, type: "tap" });
   }
   return sortNotes(notes);
+}
+
+/**
+ * Long lines and circles per minute, and beats per line. The game's medians per minute are, for lines, about 2
+ * (Easy) to 17 (Expert), and for circles 12 to 22; these are lower, because the player gets them on top of a map
+ * that is already as dense as the game's.
+ */
+export const ELEMENT_DENSITY: Record<Density, { lines: number; circles: number; beats: number }> = {
+  easy: { lines: 2, circles: 6, beats: 4 },
+  normal: { lines: 4, circles: 9, beats: 4 },
+  hard: { lines: 6, circles: 12, beats: 3 },
+};
+
+/** Musicians for a circle, by the band with the most new sound (low, low-mid, high-mid, high), used in turn. */
+const CUE_BY_BAND: CueInstrument[][] = [
+  ["doubleBass", "timpani", "cello"],
+  ["cello", "horn", "viola"],
+  ["trumpet", "violins", "woodwinds"],
+  ["violin1", "flute", "brass"],
+];
+
+/** Adds long lines and circles to a generated map. Lines never overlap; circles stay clear of them. */
+export function autoElements(a: OnsetAnalysis, timing: Timing, opts: { density: Density; durationMs: number; notes: Note[]; sides?: SideChange[] }): { dynamics: Dynamics[]; cues: Cue[] } {
+  const want = ELEMENT_DENSITY[opts.density];
+  const sides = opts.sides ?? [];
+  const beat = 60000 / timing.bpm;
+  const first = opts.notes.length ? Math.min(...opts.notes.map((n) => n.t)) : 0;
+  const last = opts.notes.length ? Math.max(...opts.notes.map((n) => n.t)) : 0;
+  const at = (k: number) => Math.round(timing.offsetMs + k * beat);
+  const mean = (from: number, to: number) => {
+    const f0 = Math.max(0, Math.round(from / a.hopMs)), f1 = Math.min(a.level.length, Math.round(to / a.hopMs));
+    let s = 0;
+    for (let f = f0; f < f1; f++) s += a.level[f]!;
+    return f1 > f0 ? s / (f1 - f0) : 0;
+  };
+  // bars from the first note to the last, with their loudness
+  const bars: Array<{ k: number; t: number; loud: number; attack: number; frame: number }> = [];
+  for (let k = Math.max(0, 4 * Math.floor((first - timing.offsetMs) / beat / 4)); at(k) <= last; k += 4) {
+    const t = at(k);
+    if (t <= first) continue;
+    const c = Math.round((t - a.centerMs) / a.hopMs), r = Math.max(1, Math.round(60 / a.hopMs));
+    let attack = 0, frame = Math.max(0, c);
+    for (let f = Math.max(0, c - r); f <= Math.min(a.flux.length - 1, c + r); f++) if (a.flux[f]! > attack) { attack = a.flux[f]!; frame = f; }
+    bars.push({ k, t, loud: mean(t, t + want.beats * beat), attack, frame });
+  }
+  const minutes = Math.max(0, last - first) / 60000;
+  const sorted = bars.map((b) => b.loud).filter((v) => v > 0.02).sort((x, y) => x - y);
+  if (!sorted.length) return { dynamics: [], cues: [] };
+  const median = sorted[sorted.length >> 1]!, quiet = sorted[Math.floor(sorted.length * 0.2)]!;
+
+  // ---- long lines: loud bars get a yellow one (hold), quiet bars a blue one (hold low); spread over the song
+  const dynamics: Dynamics[] = [];
+  const spacing = (60000 / want.lines) * 0.55;
+  const place = (kind: "sustain" | "contain", list: typeof bars, count: number) => {
+    for (const b of list) {
+      if (count <= 0) break;
+      const endT = at(b.k + want.beats);
+      if (endT > opts.durationMs || dynamics.some((d) => Math.abs(d.t - b.t) < spacing)) continue;
+      dynamics.push({ t: b.t, endT, kind, side: lineSideFor(sideAt(sides, b.t)) });
+      count--;
+    }
+  };
+  const total = Math.max(1, Math.round(minutes * want.lines));
+  place("contain", bars.filter((b) => b.loud > 0.02 && b.loud <= Math.min(quiet, median * 0.85)).sort((x, y) => x.loud - y.loud), Math.round(total * 0.35));
+  place("sustain", bars.filter((b) => b.loud >= median).sort((x, y) => y.loud - x.loud), total - dynamics.length);
+  dynamics.sort((x, y) => x.t - y.t);
+
+  // ---- circles: bar starts with a strong attack or a new side, one beat clear of every line
+  const cues: Cue[] = [];
+  const used = [0, 0, 0, 0];
+  const gap = (60000 / want.circles) * 0.55;
+  const newSide = (t: number) => sides.some((s) => s.t <= t && t - s.t < 2 * beat);
+  const chosen: typeof bars = [];
+  for (const b of [...bars].sort((x, y) => y.attack + (newSide(y.t) ? 1 : 0) - (x.attack + (newSide(x.t) ? 1 : 0)) || x.t - y.t)) {
+    if (chosen.length >= Math.round(minutes * want.circles)) break;
+    if (b.loud <= 0.02 || chosen.some((c) => Math.abs(c.t - b.t) < gap)) continue;
+    if (dynamics.some((d) => b.t > d.t - beat && b.t < d.endT + beat)) continue;
+    chosen.push(b);
+  }
+  chosen.sort((x, y) => x.t - y.t);
+  const loudest = Math.max(...chosen.map((c) => c.loud));
+  for (const b of chosen) {
+    const e = [0, 1, 2, 3].map((i) => a.bands[b.frame * 4 + i] ?? 0);
+    const band = e.indexOf(Math.max(...e));
+    const group = CUE_BY_BAND[band]!;
+    cues.push({ t: b.t, instrument: b.loud === loudest ? "tutti" : group[used[band]!++ % group.length]! });
+  }
+  return { dynamics, cues };
 }

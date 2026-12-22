@@ -1,8 +1,9 @@
 {
   "name": "maestro-custom-songs",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Beatmap editor and mod manager for Maestro Custom Songs",
+  "license": "MIT",
   "main": "dist/main.js",
   "engines": {
     "node": ">=22.12.0"
@@ -21,11 +22,14 @@
     "fixtures:contracts": "tsx scripts/gen-contract-fixtures.ts",
     "unreal:probe": "tsx scripts/unreal-probe.ts",
     "unreal:test-song": "tsx scripts/make-test-song.ts",
-    "unreal:build": "tsx scripts/unreal-build.ts"
+    "unreal:build": "tsx scripts/unreal-build.ts",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "icon": "electron scripts/make-icon.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
@@ -34,6 +38,56 @@
   "dependencies": {
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "electron-updater": "^6.8.11",
     "fflate": "^0.8.4"
+  },
+  "productName": "Maestro Custom Songs",
+  "author": "MarcelBaka",
+  "build": {
+    "appId": "io.github.marcelbaka.maestro-custom-songs",
+    "productName": "Maestro Custom Songs",
+    "copyright": "MarcelBaka",
+    "directories": {
+      "output": "release/installer",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "asar": false,
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Maestro Custom Songs",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Maestro-Custom-Songs-Setup-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MarcelBaka",
+        "repo": "maestro-custom-songs",
+        "releaseType": "release"
+      }
+    ]
   }
 }

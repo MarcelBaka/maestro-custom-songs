@@ -1,6 +1,6 @@
 import type { PlayIssueKind } from "../core/maestro-check";
 import { DEFAULT_THEME, THEMES, type Theme } from "../core/themes";
-import type { Note, Timing } from "../core/types";
+import { CUE_NAMES, DEFAULT_SIDE, SIDE_NAMES, type Cue, type Dynamics, type DynamicsKind, type Note, type SideChange, type Timing } from "../core/types";
 
 export const PEAK_MS = 5;
 
@@ -33,19 +33,31 @@ export interface View {
 }
 
 /** gutter: lane names on the left; ruler: time labels; wave: waveform strip; lanes: note rows. */
-export const LAYOUT = { gutter: 92, rulerH: 22, waveH: 84, laneH: 62, lanes: 4 };
+/** strip: the orchestra row (which side plays, long lines, circles) between the waveform and the lanes. */
+export const LAYOUT = { gutter: 92, rulerH: 22, waveH: 76, stripH: 58, laneH: 50, lanes: 6 };
 
 /**
- * Lanes as the game reads them: 0=Down, 1=Left, 2=Right, 3=Up (gesture tokens).
- * Rows are drawn top to bottom as Up, Left, Right, Down so they read like the gestures.
+ * Lanes as the game reads them: 0=Down, 1=Left, 2=Right, 3=Up, 4=DownLeft, 5=DownRight (gesture tokens).
+ * Rows are drawn top to bottom as Up, Left, Right, Down, then the two diagonals.
  */
 export const LANES: Record<number, { name: string; arrow: string; color: string; key: string }> = {
   0: { name: "Down", arrow: "↓", color: "#ff6b6b", key: "ArrowDown" },
   1: { name: "Left", arrow: "←", color: "#ffd166", key: "ArrowLeft" },
   2: { name: "Right", arrow: "→", color: "#06d6a0", key: "ArrowRight" },
   3: { name: "Up", arrow: "↑", color: "#4cc9f0", key: "ArrowUp" },
+  4: { name: "DownLeft", arrow: "↙", color: "#c77dff", key: "z" },
+  5: { name: "DownRight", arrow: "↘", color: "#ff9f68", key: "x" },
 };
-export const ROW_ORDER = [3, 1, 2, 0];
+export const ROW_ORDER = [3, 1, 2, 0, 4, 5];
+
+/** How the orchestra row names dynamics, and their colour: yellow and blue as in the game (seen in recordings), the others are ours. */
+export const DYNAMICS_LOOK: Record<DynamicsKind, { label: string; short: string; color: () => string }> = {
+  sustain: { label: "Long yellow line (hold)", short: "Hold", color: () => "#f5c518" },
+  cut: { label: "Release (cut)", short: "Release", color: () => theme.bad },
+  contain: { label: "Long blue line (hold low)", short: "Hold low", color: () => "#29b6f6" },
+  crescendo: { label: "Louder (crescendo)", short: "Louder", color: () => theme.ok },
+  decrescendo: { label: "Quieter (decrescendo)", short: "Quieter", color: () => "#a78bfa" },
+};
 
 /** Active look for the canvases (set by applyTheme in theme.ts). */
 export let theme: Theme = THEMES[DEFAULT_THEME];
@@ -54,7 +66,10 @@ export function setCanvasTheme(t: Theme): void {
   t.lanes.forEach((c, lane) => (LANES[lane]!.color = c));
 }
 
-const LANES_TOP = LAYOUT.rulerH + LAYOUT.waveH;
+const STRIP_TOP = LAYOUT.rulerH + LAYOUT.waveH;
+const LANES_TOP = STRIP_TOP + LAYOUT.stripH;
+/** Inside the orchestra row: top of the long lines and centre of the circles. */
+const LINE_Y = 16, LINE_H = 16, CUE_Y = 46;
 export const CANVAS_H = LANES_TOP + LAYOUT.laneH * LAYOUT.lanes;
 
 export function msToX(v: View, ms: number): number {
@@ -102,6 +117,19 @@ export interface DrawState {
   box?: { x0: number; y0: number; x1: number; y1: number };
   /** Selected notes are drawn shifted by this while dragging. */
   dragDeltaMs?: number;
+  /** Orchestra row: which side plays, long lines (dynamics) and circles (cues). */
+  sides?: SideChange[];
+  dynamics?: Dynamics[];
+  cues?: Cue[];
+  /** A long line being drawn with the mouse. */
+  lineDraft?: Dynamics;
+}
+
+/** Part of the orchestra row under the pointer: sides, long lines or circles. */
+export function stripPart(y: number): "side" | "line" | "cue" | undefined {
+  const d = y - STRIP_TOP;
+  if (d < 0 || d >= LAYOUT.stripH) return undefined;
+  return d < LINE_Y - 1 ? "side" : d < CUE_Y - 10 ? "line" : "cue";
 }
 
 /** Row top (px) of a lane, for hit tests outside this module. */
@@ -194,6 +222,8 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       if (max >= min) g.fillRect(x, mid - max * amp, 1, Math.max(1, (max - min) * amp));
     }
 
+    drawOrchestraRow(g, s, w);
+
     // after the end of the audio: notes there block the export
     const endX = Math.max(G, msToX(view, s.durationMs));
     if (endX < w) {
@@ -220,6 +250,14 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
         roundRect(g, x, y + 10, Math.max(0, x2 - x), size - 20, 6);
         g.fill();
       }
+      if (n.accent) {
+        // both hands: a thick gold frame and the count, like the game's yellow notes
+        g.strokeStyle = "#f5c518";
+        g.lineWidth = 4;
+        roundRect(g, x - size / 2 - 3, y - 3, size + 6, size + 6, theme.canvas.noteRadius + 3);
+        g.stroke();
+        g.lineWidth = 1;
+      }
       g.fillStyle = color;
       roundRect(g, x - size / 2, y, size, size, theme.canvas.noteRadius);
       g.fill();
@@ -227,11 +265,16 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       g.font = `bold 20px ${theme.font}`;
       g.textAlign = "center";
       g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + 7);
+      if (n.accent) {
+        g.fillStyle = "#f5c518";
+        g.font = `bold 12px ${theme.font}`;
+        g.fillText(`×${n.accent}`, x - size / 2 + 2, y - 6);
+      }
       g.textAlign = "left";
       const flag = s.flagged?.get(key);
       if (flag) {
-        // red ring: the game cannot play it; amber dot: very dense, only a warning
-        const col = flag === "dense" ? theme.warn : theme.bad;
+        // red ring: the game cannot play it; amber: only a warning (very dense, or a pattern the game does not use)
+        const col = flag === "dense" || flag === "style" ? theme.warn : theme.bad;
         g.strokeStyle = col;
         g.lineWidth = 3;
         roundRect(g, x - size / 2 - 4, y - 4, size + 8, size + 8, 10);
@@ -310,6 +353,10 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   g.font = `12px ${theme.font}`;
   g.fillStyle = theme.muted;
   g.fillText("Song", 12, waveTop + LAYOUT.waveH / 2 + 4);
+  g.font = `11px ${theme.font}`;
+  g.fillText("Side", 12, STRIP_TOP + 11);
+  g.fillText("Long lines", 12, STRIP_TOP + LINE_Y + 12);
+  g.fillText("Circles", 12, STRIP_TOP + CUE_Y + 4);
   for (const lane of ROW_ORDER) {
     const y = rowY(lane) + LAYOUT.laneH / 2;
     const info = LANES[lane]!;
@@ -320,4 +367,74 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     g.fillStyle = theme.text;
     g.fillText(info.name, 38, y + 5);
   }
+}
+
+/** The orchestra row: side bands (which side plays from when), long lines (hold, hold low, …) and circles (cues). */
+function drawOrchestraRow(g: CanvasRenderingContext2D, s: DrawState, w: number): void {
+  const G = LAYOUT.gutter, top = STRIP_TOP, hgt = LAYOUT.stripH;
+  g.fillStyle = theme.canvas.gutter;
+  g.fillRect(G, top, w - G, hgt);
+  g.strokeStyle = theme.canvas.rowLine;
+  g.beginPath();
+  g.moveTo(G, top + 0.5);
+  g.lineTo(w, top + 0.5);
+  g.stroke();
+  const sides = [...(s.sides ?? [])].sort((a, b) => a.t - b.t);
+  if (sides.length) {
+    const segs = sides[0]!.t > 0 ? [{ t: 0, side: DEFAULT_SIDE }, ...sides] : sides;
+    segs.forEach((seg, i) => {
+      const x0 = Math.max(G, msToX(s.view, seg.t));
+      const x1 = Math.min(w, msToX(s.view, segs[i + 1]?.t ?? s.durationMs));
+      if (x1 <= x0) return;
+      // shade by position: one end light, the other dark, the centre in between
+      const k = (seg.side - 40) / 125;
+      g.fillStyle = theme.accent + Math.round(16 + k * 40).toString(16).padStart(2, "0");
+      g.fillRect(x0, top + 1, x1 - x0, 12);
+      g.fillStyle = theme.text;
+      g.font = `600 10px ${theme.font}`;
+      if (x1 - x0 > 46) g.fillText(SIDE_NAMES[seg.side], x0 + 4, top + 11);
+      g.fillStyle = theme.accent;
+      g.fillRect(x0, top + 1, 2, 12);
+    });
+  } else {
+    g.fillStyle = theme.muted;
+    g.font = `10px ${theme.font}`;
+    g.fillText("side: centre for the whole song — set sides in the Orchestra panel below", G + 6, top + 11);
+  }
+  for (const d of [...(s.dynamics ?? []), ...(s.lineDraft ? [s.lineDraft] : [])]) {
+    const x0 = msToX(s.view, d.t), x1 = Math.max(x0 + 8, msToX(s.view, d.endT));
+    if (x1 < G || x0 > w) continue;
+    const look = DYNAMICS_LOOK[d.kind];
+    g.fillStyle = look.color();
+    g.beginPath();
+    g.roundRect(Math.max(G, x0), top + LINE_Y, Math.min(w, x1) - Math.max(G, x0), LINE_H, 4);
+    g.fill();
+    g.fillStyle = "#10131a";
+    g.font = `600 10px ${theme.font}`;
+    const label = `${look.short}${d.side ? ` · ${SIDE_NAMES[d.side]}` : ""}`;
+    if (x1 - x0 > g.measureText(label).width + 8) g.fillText(label, Math.max(G, x0) + 4, top + LINE_Y + 12);
+  }
+  // circles: the game's double ring, with the musicians' name when there is room for it
+  const cues = [...(s.cues ?? [])].sort((a, b) => a.t - b.t);
+  cues.forEach((c, i) => {
+    const x = msToX(s.view, c.t), y = top + CUE_Y;
+    if (x < G - 10 || x > w + 10) return;
+    drawRing(g, x, y, 8, 3, theme.text);
+    const room = i + 1 < cues.length ? msToX(s.view, cues[i + 1]!.t) - x - 24 : 200;
+    g.fillStyle = theme.muted;
+    g.font = `10px ${theme.font}`;
+    if (g.measureText(CUE_NAMES[c.instrument]).width < room) g.fillText(CUE_NAMES[c.instrument], x + 12, y + 4);
+  });
+}
+
+/** Maestro's circle: an outer ring that closes on a small inner one. */
+export function drawRing(g: CanvasRenderingContext2D, x: number, y: number, outer: number, inner: number, color: string): void {
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  for (const r of [outer, inner]) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.lineWidth = 1;
 }

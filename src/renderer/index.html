@@ -14,6 +14,10 @@
       <button data-tab="mods">Mod Manager</button>
       <button data-tab="game">Maestro (VR)</button>
     </nav>
+    <span id="update-box" class="update-box">
+      <span id="update-text" class="muted"></span>
+      <button id="btn-update" class="secondary" hidden></button>
+    </span>
     <label class="theme" title="Choose how the app looks (designs A–G)">Look <select id="theme-select"></select></label>
   </header>
 
@@ -32,6 +36,7 @@
         <span class="spacer"></span>
         <button id="btn-new" class="secondary">New</button>
         <button id="btn-open" class="secondary">Open…</button>
+        <button id="btn-game-songs" class="secondary" title="Open one of Maestro's own songs to see how it is charted (study copy: it cannot be exported)">Maestro songs…</button>
         <button id="btn-save" class="secondary" title="Ctrl+S">Save</button>
         <button id="btn-saveas" class="secondary">Save As…</button>
       </div>
@@ -51,6 +56,7 @@
             <label>Density <select id="automap-density"><option value="easy">Easy — about 1 note/s</option><option value="normal" selected>Normal — about 2 notes/s</option><option value="hard">Hard — about 3.5 notes/s</option></select></label>
             <label>Fill <select id="automap-target"><option value="current" selected>The current difficulty</option><option value="all">Easy, Normal and Hard at once</option></select></label>
             <label><input type="checkbox" id="automap-tempo" checked /> Detect the tempo first</label>
+            <label title="Placed the way Maestro's own charts do it: lines beside the notes, no circle during a line"><input type="checkbox" id="automap-elements" checked /> Add long lines and circles</label>
             <button id="btn-automap" class="primary">Generate notes</button>
             <span class="muted">Replaces the notes it fills · Ctrl+Z undoes it</span>
           </div>
@@ -81,7 +87,10 @@
       <canvas id="timeline"></canvas>
       <div id="selection-bar" class="selection-bar" hidden>
         <span id="selection-count"></span>
-        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right">⇅ Mirror</button>
+        <button id="sel-accent2" class="secondary" title="Both hands — Maestro's yellow notes (key 2)">✋✋ ×2</button>
+        <button id="sel-accent3" class="secondary" title="Both hands, counted three times (key 3)">×3</button>
+        <button id="sel-normal" class="secondary" title="Ordinary gesture (key N)">Normal</button>
+        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right, ↙ ↔ ↘">⇅ Mirror</button>
         <button id="sel-copy" class="secondary" title="Ctrl+C">Copy</button>
         <button id="sel-delete" class="secondary" title="Delete">Delete</button>
         <button id="sel-clear" class="secondary" title="Esc">Clear selection</button>
@@ -91,7 +100,9 @@
         <span id="note-count" class="count"></span>
         <span id="maestro-warnings" class="maestro-warnings"></span>
         <span><kbd>Click</kbd> add or remove a note</span>
-        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> add a note at the playhead (tap along while it plays)</span>
+        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>Z</kbd><kbd>X</kbd> add a note at the playhead (tap along while it plays)</span>
+        <span>selected: <kbd>2</kbd><kbd>3</kbd> both hands · <kbd>N</kbd> normal</span>
+        <span><kbd>H</kbd> long yellow · <kbd>B</kbd> long blue · <kbd>C</kbd> circle (cue)</span>
         <span><kbd>Space</kbd> play / pause</span>
         <span><kbd>Click</kbd> the waveform to jump there</span>
         <span><kbd>Wheel</kbd> scroll · <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zoom</span>
@@ -121,6 +132,26 @@
           <label>New difficulty <input id="new-diff-id" placeholder="e.g. hard" /></label>
           <button id="btn-add-diff">Add Difficulty</button>
         </fieldset>
+        <fieldset id="orchestra">
+          <legend>Orchestra (Maestro)</legend>
+          <p class="muted">Everything here is added at the playhead. You can also draw in the “Long lines” and “Circles” rows of the timeline.</p>
+          <label>Side <select id="orc-side">
+            <option value="40">Far left (40)</option><option value="65">Left (65)</option><option value="90" selected>Centre (90)</option>
+            <option value="115">Centre-right (115)</option><option value="140">Right (140)</option><option value="165">Far right (165)</option>
+          </select> <button id="btn-set-side" class="secondary">Set from playhead</button></label>
+          <label>Long line for <input id="orc-beats" type="number" min="1" max="64" value="4" /> beats, on <select id="orc-on">
+            <option value="">its own track beside the notes</option><option value="40">far left</option><option value="65">left</option><option value="90">centre</option><option value="115">centre-right</option><option value="140">right</option><option value="165">far right</option>
+          </select></label>
+          <div class="orc-buttons">
+            <button id="btn-line-yellow" class="line-yellow" title="Hold your hand up until the line ends (key H)">▬ Long yellow <kbd>H</kbd></button>
+            <button id="btn-line-blue" class="line-blue" title="Hold your hand low until the line ends (key B)">▬ Long blue <kbd>B</kbd></button>
+          </div>
+          <label>Other <select id="orc-kind">
+            <option value="cut">Release (cut)</option><option value="crescendo">Louder (crescendo)</option><option value="decrescendo">Quieter (decrescendo)</option>
+          </select> <button id="btn-add-dyn" class="secondary">Add</button></label>
+          <label>Circle on <select id="orc-cue"></select> <button id="btn-add-cue" title="The ring closes and you point at these musicians (key C)">◎ Add circle <kbd>C</kbd></button></label>
+          <ul id="orc-list" class="orc-list"></ul>
+        </fieldset>
         <fieldset class="grow">
           <legend>Validation and Export</legend>
           <p id="export-state"></p>
@@ -131,6 +162,15 @@
         </fieldset>
       </div>
     </section>
+
+    <dialog id="game-songs" class="game-songs">
+      <h3>Maestro's own songs</h3>
+      <p class="muted">Opens a song from your installed game with all four difficulties, its sides, long lines and circles, and its music — to see how the game's charts are made. It is a <b>study copy</b>: you can play and change it here, but it cannot be exported or shared (the charts and music belong to the game's makers).</p>
+      <input id="game-songs-filter" type="search" placeholder="Search title, composer, DLC…" />
+      <select id="game-songs-list" size="12"></select>
+      <p id="game-songs-state" class="muted"></p>
+      <div class="toolbar"><span class="spacer"></span><button id="game-songs-cancel" class="secondary">Cancel</button><button id="game-songs-open" class="primary">Open</button></div>
+    </dialog>
 
     <section id="tab-mods" class="tab">
       <fieldset>
@@ -174,7 +214,7 @@
       <p id="installed-empty" class="muted">No songs installed.</p>
     </section>
     <section id="tab-game" class="tab">
-      <p class="banner warn">The Maestro integration is experimental: the pak passes offline validation but has not been tested in a VR headset yet. The original game files are never modified.</p>
+      <p class="banner warn">The Maestro integration is experimental. Headset tests up to 2026-12-22: songs are listed and play with their own audio, gestures on time, circles and long lines register; removing the mod is not tested yet. The original game files are never modified.</p>
       <fieldset>
         <legend>Game</legend>
         <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Choose Folder…</button></p>

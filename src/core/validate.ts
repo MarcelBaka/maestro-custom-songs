@@ -53,6 +53,9 @@ export function validateBeatmap(value: unknown, audioDurationMs?: number, prefix
     if (n.type === "hold" && !(n.durationMs !== undefined && n.durationMs > 0)) {
       issues.push({ code: "E_HOLD_DURATION", path: p, message: "hold note requires durationMs > 0" });
     }
+    if (n.accent !== undefined && n.low) {
+      issues.push({ code: "E_SCHEMA", path: p, message: "a note cannot be both an accent (both hands) and low" });
+    }
     if (n.type === "tap" && n.durationMs !== undefined) {
       issues.push({ code: "E_HOLD_DURATION", path: p, message: "tap note must not have durationMs" });
     }
@@ -68,6 +71,29 @@ export function validateBeatmap(value: unknown, audioDurationMs?: number, prefix
     if (keys.has(k)) issues.push({ code: "E_NOTE_DUPLICATE", path: p, message: "duplicate note (t, lane)" });
     keys.add(k);
     prev = n;
+  });
+  // optional game elements: sorted, inside the song, spans not backwards
+  let prevSide = -1;
+  (b.sides ?? []).forEach((s, i) => {
+    const p = `${prefix}/sides/${i}`;
+    if (s.t <= prevSide) issues.push({ code: "E_NOTES_UNSORTED", path: p, message: "side changes must be sorted by t, one per time" });
+    if (audioDurationMs !== undefined && s.t > audioDurationMs) issues.push({ code: "E_NOTE_PAST_END", path: p, message: `side change at ${s.t} ms, song ends at ${audioDurationMs} ms` });
+    prevSide = s.t;
+  });
+  let prevDyn = -1;
+  (b.dynamics ?? []).forEach((d, i) => {
+    const p = `${prefix}/dynamics/${i}`;
+    if (d.endT < d.t) issues.push({ code: "E_HOLD_DURATION", path: p, message: "dynamics end before they start" });
+    if (d.t < prevDyn) issues.push({ code: "E_NOTES_UNSORTED", path: p, message: "dynamics must be sorted by t" });
+    if (audioDurationMs !== undefined && d.endT > audioDurationMs) issues.push({ code: "E_NOTE_PAST_END", path: p, message: `dynamics end at ${d.endT} ms, song ends at ${audioDurationMs} ms` });
+    prevDyn = d.t;
+  });
+  let prevCue = -1;
+  (b.cues ?? []).forEach((c, i) => {
+    const p = `${prefix}/cues/${i}`;
+    if (c.t <= prevCue) issues.push({ code: "E_NOTES_UNSORTED", path: p, message: "cues must be sorted by t, one per time" });
+    if (audioDurationMs !== undefined && c.t > audioDurationMs) issues.push({ code: "E_NOTE_PAST_END", path: p, message: `cue at ${c.t} ms, song ends at ${audioDurationMs} ms` });
+    prevCue = c.t;
   });
   return result(issues);
 }

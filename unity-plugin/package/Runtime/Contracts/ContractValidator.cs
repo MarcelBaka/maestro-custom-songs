@@ -55,6 +55,9 @@ namespace Maestro.CustomSongs.Contracts
         private const string SongId = @"^[a-z0-9][a-z0-9._-]{2,63}\z";
         private const string Sha = @"^[0-9a-f]{64}\z";
         private static readonly int[] Snaps = { 1, 2, 3, 4, 6, 8, 12, 16 };
+        private static readonly int[] Sides = { 40, 65, 90, 115, 140, 165 };
+        private static readonly string[] DynamicsKinds = { "sustain", "cut", "contain", "crescendo", "decrescendo" };
+        private static readonly string[] CueInstruments = { "tutti", "strings", "violins", "violin1", "violin2", "viola", "cello", "doubleBass", "woodwinds", "flute", "oboe", "clarinet", "bassoon", "brass", "horn", "trumpet", "trombone", "timpani", "cymbals" };
 
         // ---------------- song.json
 
@@ -124,7 +127,7 @@ namespace Maestro.CustomSongs.Contracts
         {
             var r = new ValidationResult();
             var s = new Schema(r, prefix);
-            var o = s.Obj(json, "", new[] { "formatVersion", "timing", "notes" }, new[] { "formatVersion", "timing", "notes" });
+            var o = s.Obj(json, "", new[] { "formatVersion", "timing", "notes" }, new[] { "formatVersion", "timing", "notes", "sides", "dynamics", "cues" });
             if (o != null)
             {
                 s.Const(o, "formatVersion", 1);
@@ -145,13 +148,59 @@ namespace Maestro.CustomSongs.Contracts
                     for (int i = 0; i < notes.Count; i++)
                     {
                         var p = $"/notes/{i}";
-                        var n = s.Obj(notes[i], p, new[] { "t", "lane", "type" }, new[] { "t", "lane", "type", "durationMs" });
+                        var n = s.Obj(notes[i], p, new[] { "t", "lane", "type" }, new[] { "t", "lane", "type", "durationMs", "accent", "low" });
                         if (n == null) continue;
                         s.Int(n, "t", 0, null, true, p);
-                        s.Int(n, "lane", 0, 3, true, p);
+                        s.Int(n, "lane", 0, 5, true, p);
                         s.Int(n, "durationMs", 1, null, false, p);
+                        if (n.TryGetValue("accent", out var ac) && !(ac is double ad && (ad == 2 || ad == 3)))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/accent", "must be 2 or 3");
+                        if (n.TryGetValue("low", out var lo) && !(lo is bool lb && lb))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/low", "must be true");
                         if (n.TryGetValue("type", out var ty) && !(ty is string ts && (ts == "tap" || ts == "hold")))
                             r.Add(ErrorCodes.Schema, prefix + p + "/type", "must be tap or hold");
+                    }
+                }
+                var sides = s.Arr(o, "sides", null, 2000, false);
+                if (sides != null)
+                {
+                    for (int i = 0; i < sides.Count; i++)
+                    {
+                        var p = $"/sides/{i}";
+                        var so = s.Obj(sides[i], p, new[] { "t", "side" }, new[] { "t", "side" });
+                        if (so == null) continue;
+                        s.Int(so, "t", 0, null, true, p);
+                        if (so.TryGetValue("side", out var sv) && !(sv is double sd2 && Sides.Any(x => x == sd2)))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/side", "must be one of 40,65,90,115,140,165");
+                    }
+                }
+                var dyn = s.Arr(o, "dynamics", null, 5000, false);
+                if (dyn != null)
+                {
+                    for (int i = 0; i < dyn.Count; i++)
+                    {
+                        var p = $"/dynamics/{i}";
+                        var d = s.Obj(dyn[i], p, new[] { "t", "endT", "kind" }, new[] { "t", "endT", "kind", "side" });
+                        if (d == null) continue;
+                        s.Int(d, "t", 0, null, true, p);
+                        s.Int(d, "endT", 0, null, true, p);
+                        if (d.TryGetValue("kind", out var kv) && !(kv is string ks && Array.IndexOf(DynamicsKinds, ks) >= 0))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/kind", "must be one of sustain, cut, contain, crescendo, decrescendo");
+                        if (d.TryGetValue("side", out var dv) && !(dv is double dd && Sides.Any(x => x == dd)))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/side", "must be one of 40,65,90,115,140,165");
+                    }
+                }
+                var cues = s.Arr(o, "cues", null, 5000, false);
+                if (cues != null)
+                {
+                    for (int i = 0; i < cues.Count; i++)
+                    {
+                        var p = $"/cues/{i}";
+                        var c = s.Obj(cues[i], p, new[] { "t", "instrument" }, new[] { "t", "instrument" });
+                        if (c == null) continue;
+                        s.Int(c, "t", 0, null, true, p);
+                        if (c.TryGetValue("instrument", out var iv) && !(iv is string ins && Array.IndexOf(CueInstruments, ins) >= 0))
+                            r.Add(ErrorCodes.Schema, prefix + p + "/instrument", "must be one of " + string.Join(", ", CueInstruments));
                     }
                 }
             }
@@ -169,9 +218,38 @@ namespace Maestro.CustomSongs.Contracts
                 if (audioDurationMs.HasValue && n.T + n.DurationMs > audioDurationMs.Value)
                     r.Add(ErrorCodes.NotePastEnd, p, $"note ends at {n.T + n.DurationMs} ms, song ends at {audioDurationMs} ms");
                 if (prev != null && n.T < prev.T) r.Add(ErrorCodes.NotesUnsorted, p, "notes must be sorted by t");
+                if (n.Accent != 0 && n.Low) r.Add(ErrorCodes.Schema, p, "a note cannot be both an accent (both hands) and low");
                 long key = n.T * 8 + n.Lane;
                 if (!keys.Add(key)) r.Add(ErrorCodes.NoteDuplicate, p, "duplicate note (t, lane)");
                 prev = n;
+            }
+            long prevSide = -1;
+            for (int i = 0; i < b.Sides.Count; i++)
+            {
+                var sc = b.Sides[i];
+                var p = $"{prefix}/sides/{i}";
+                if (sc.T <= prevSide) r.Add(ErrorCodes.NotesUnsorted, p, "side changes must be sorted by t, one per time");
+                if (audioDurationMs.HasValue && sc.T > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"side change at {sc.T} ms, song ends at {audioDurationMs} ms");
+                prevSide = sc.T;
+            }
+            long prevDyn = -1;
+            for (int i = 0; i < b.Dynamics.Count; i++)
+            {
+                var d = b.Dynamics[i];
+                var p = $"{prefix}/dynamics/{i}";
+                if (d.EndT < d.T) r.Add(ErrorCodes.HoldDuration, p, "dynamics end before they start");
+                if (d.T < prevDyn) r.Add(ErrorCodes.NotesUnsorted, p, "dynamics must be sorted by t");
+                if (audioDurationMs.HasValue && d.EndT > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"dynamics end at {d.EndT} ms, song ends at {audioDurationMs} ms");
+                prevDyn = d.T;
+            }
+            long prevCue = -1;
+            for (int i = 0; i < b.Cues.Count; i++)
+            {
+                var c = b.Cues[i];
+                var p = $"{prefix}/cues/{i}";
+                if (c.T <= prevCue) r.Add(ErrorCodes.NotesUnsorted, p, "cues must be sorted by t, one per time");
+                if (audioDurationMs.HasValue && c.T > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"cue at {c.T} ms, song ends at {audioDurationMs} ms");
+                prevCue = c.T;
             }
             return r;
         }
@@ -316,8 +394,25 @@ namespace Maestro.CustomSongs.Contracts
                     Lane = (int)(double)n["lane"],
                     Type = (string)n["type"] == "hold" ? NoteType.Hold : NoteType.Tap,
                     DurationMs = n.TryGetValue("durationMs", out var dm) ? (long)(double)dm : 0,
+                    Accent = n.TryGetValue("accent", out var ac) ? (int)(double)ac : 0,
+                    Low = n.TryGetValue("low", out var lo) && lo is bool lb && lb,
                 });
             }
+            if (o.TryGetValue("sides", out var sl))
+                foreach (Dictionary<string, object> sc in (List<object>)sl)
+                    b.Sides.Add(new SideChange { T = (long)(double)sc["t"], Side = (int)(double)sc["side"] });
+            if (o.TryGetValue("cues", out var cl))
+                foreach (Dictionary<string, object> cc in (List<object>)cl)
+                    b.Cues.Add(new Cue { T = (long)(double)cc["t"], Instrument = (string)cc["instrument"] });
+            if (o.TryGetValue("dynamics", out var dl))
+                foreach (Dictionary<string, object> d in (List<object>)dl)
+                    b.Dynamics.Add(new Dynamics
+                    {
+                        T = (long)(double)d["t"],
+                        EndT = (long)(double)d["endT"],
+                        Kind = (string)d["kind"],
+                        Side = d.TryGetValue("side", out var ds) ? (int)(double)ds : 0,
+                    });
             return b;
         }
 

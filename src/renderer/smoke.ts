@@ -63,7 +63,7 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
     const clickAt = (x: number, y: number) =>
       editor.canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: rect.left + 1 + x, clientY: rect.top + 1 + y }));
     const cx = LAYOUT.gutter + 120;
-    const cy = LAYOUT.rulerH + LAYOUT.waveH + LAYOUT.laneH / 2; // first row = Up (lane 3)
+    const cy = LAYOUT.rulerH + LAYOUT.waveH + LAYOUT.stripH + LAYOUT.laneH / 2; // first row = Up (lane 3), below the orchestra row
     const before = editor.notes.length;
     clickAt(cx, cy);
     const added = editor.notes.length === before + 1 && editor.notes.some((n) => n.lane === 3);
@@ -153,6 +153,29 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
     (report as unknown as { gameTab: unknown }).gameTab = { compat: document.querySelector("#g-compat")?.textContent, mod: document.querySelector("#g-mod")?.textContent, songs: rows };
     await window.mcs.smokeShot("game");
     report.ok = report.ok && report.checks.gameTabRendered;
+    // Maestro's own songs as study copies (only when the smoke run points at an installed game)
+    const ov = await window.mcs.gameOverview();
+    if (ov.ok && ov.value.status && ov.value.status.compat !== "NOT_FOUND") {
+      document.querySelector<HTMLButtonElement>('nav button[data-tab="editor"]')?.click();
+      await sleep(200);
+      await editor.openGameSongs();
+      await sleep(200);
+      const listed = document.querySelectorAll("#game-songs-list option").length;
+      const dvorak = [...document.querySelectorAll<HTMLOptionElement>("#game-songs-list option")].find((o) => /Dvorak_FromTheNewWorld/.test(o.value));
+      await window.mcs.smokeShot("game-songs");
+      editor.dirty = false; // no "Discard unsaved changes?" prompt in an unattended run
+      await editor.openGameSong(dvorak?.value ?? "");
+      await sleep(400);
+      editor.view.startMs = 20000;
+      editor.render();
+      await sleep(150);
+      await window.mcs.smokeShot("game-song-opened");
+      const exportable = await window.mcs.validateProject(editor.project);
+      report.checks.gameSongOpened =
+        listed > 40 && editor.project.difficulties.length === 4 && editor.notes.length > 100 && !!editor.peaks && editor.audioPath === null && exportable.some((i) => /study copy/.test(i.message));
+      (report as unknown as { gameSong: unknown }).gameSong = { listed, notes: editor.notes.length, sides: editor.sides.length, dynamics: editor.dynamics.length, audio: !!editor.peaks, blocked: exportable.some((i) => /study copy/.test(i.message)) };
+      report.ok = report.ok && report.checks.gameSongOpened;
+    }
     if (rows > 0 && !document.querySelector<HTMLButtonElement>("#g-rebuild")!.disabled) {
       // build only (staging in the isolated data folder) — never install from the smoke test
       document.querySelector<HTMLButtonElement>("#g-rebuild")!.click();
@@ -241,6 +264,11 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         const byId = Object.fromEntries(editor.project.difficulties.map((x) => [x.id, x.notes.length]));
         report.checks.autoMapAll = (byId.easy ?? 0) > 0 && (byId.normal ?? 0) > 0 && (byId.hard ?? 0) > 0 && (byId.easy ?? 0) <= (byId.hard ?? 0);
         (report as unknown as { autoMapAll: unknown }).autoMapAll = byId;
+        const extras = editor.project.difficulties.map((x) => [x.id, x.dynamics?.length ?? 0, x.cues?.length ?? 0]);
+        report.checks.autoMapElements = extras.every(([, , c]) => (c as number) > 0);
+        (report as unknown as { autoMapElements: unknown }).autoMapElements = extras;
+        report.ok = report.ok && report.checks.autoMapElements;
+        await window.mcs.smokeShot("automap-elements");
         editor.undo();
         // game preview: notes fall towards the hit line; a key press is judged (on the song's own notes)
         editor.dirty = false;
@@ -263,6 +291,57 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         report.checks.previewFromEnd = !!editor.play && editor.play.judged.size === 0 && editor.engine.positionMs() < 1000;
         editor.togglePreview();
         report.ok = report.ok && report.checks.previewFromEnd && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
+        // game elements: both hands, no small blue notes (no button, no key), a diagonal, a side change, long lines and circles, drawn and kept per difficulty
+        editor.engine.pause();
+        const before = editor.notes.length;
+        editor.selection.clear();
+        editor.selection.add(`${editor.notes[0]!.t}:${editor.notes[0]!.lane}`);
+        editor.styleSelection("accent2");
+        const accented = editor.notes.find((n) => n.accent === 2);
+        editor.selection.clear();
+        editor.selection.add(`${editor.notes[1]!.t}:${editor.notes[1]!.lane}`);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "l" }));
+        const low = !document.querySelector("#sel-low") && !editor.notes.some((n) => n.low);
+        editor.selection.clear();
+        editor.engine.seek(1500);
+        editor.setSideAtPlayhead(40);
+        editor.addDynamicsAtPlayhead("sustain", 4);
+        editor.engine.seek(3500);
+        editor.addDynamicsAtPlayhead("cut", 0, 140);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "z" })); // DownLeft at the playhead
+        const lineSide = editor.dynamics[0]!.side; // beside the notes: they are far left, so the line is at the centre
+        // the H, B and C keys, then drawing in the timeline: Shift+drag a blue line, click a circle, click it away again
+        editor.engine.seek(5000);
+        for (const key of ["h", "c"]) window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+        editor.engine.seek(6000);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b" })); // refused: the yellow line is still there
+        editor.view.startMs = 0;
+        const rect = editor.canvas.getBoundingClientRect();
+        const row = LAYOUT.rulerH + LAYOUT.waveH, xAt = (ms: number) => rect.left + LAYOUT.gutter + ms * editor.view.pxPerMs;
+        const mouse = (type: string, ms: number, y: number, shiftKey = false) => editor.canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, shiftKey, clientX: xAt(ms), clientY: rect.top + row + y }));
+        mouse("mousedown", 8000, 24, true);
+        mouse("mousemove", 9500, 24, true);
+        mouse("mouseup", 9500, 24, true);
+        mouse("mousedown", 10500, 46);
+        const twoCues = editor.cues.length;
+        mouse("mousedown", 10500, 46);
+        const drawn = { lines: editor.dynamics.map((d) => [d.t, d.endT, d.kind, d.side]), twoCues, cues: editor.cues };
+        const drawnOk = JSON.stringify(drawn.lines) === JSON.stringify([[1500, 3500, "sustain", 90], [3500, 3500, "cut", 140], [5000, 7000, "sustain", 90], [8000, 9500, "contain", 90]]) && twoCues === 2 && drawn.cues.length === 1 && drawn.cues[0]!.t === 5000 && lineSide === 90;
+        await sleep(100);
+        const diag = editor.notes.some((n) => n.lane === 4);
+        editor.view.startMs = 0;
+        editor.render();
+        await sleep(150);
+        await window.mcs.smokeShot("game-elements");
+        const orcItems = document.querySelectorAll("#orc-list li").length;
+        editor.togglePreview();
+        editor.engine.seek(4600);
+        await sleep(200);
+        await window.mcs.smokeShot("game-elements-preview");
+        editor.togglePreview();
+        report.checks.gameElements = !!accented && low && diag && editor.sides.length === 1 && editor.sides[0]!.side === 40 && drawnOk && orcItems === 6 && editor.notes.length === before + 1;
+        (report as unknown as { gameElements: unknown }).gameElements = { accented: !!accented, low, diag, sides: editor.sides, drawn, orcItems };
+        report.ok = report.ok && report.checks.gameElements;
       }
     }
   } catch (e) {

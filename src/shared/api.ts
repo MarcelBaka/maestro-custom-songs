@@ -14,6 +14,17 @@ export interface AudioFilePayload {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; code?: string; issues?: ValidationIssue[]; details?: Record<string, unknown> };
 
+/** Where the app's own update stands (only the installed app can update itself). */
+export interface UpdateStatus {
+  state: "unsupported" | "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "error";
+  /** Version running now. */
+  version: string;
+  latest?: string;
+  notes?: string;
+  percent?: number;
+  error?: string;
+}
+
 export interface Settings {
   songsRoot: string;
   indexUrl: string;
@@ -90,6 +101,11 @@ export interface McsApi {
   /** The close prompt chose "Save": save, then call closeWindow. */
   onSaveAndClose(cb: () => void): void;
   closeWindow(): Promise<void>;
+  updateStatus(): Promise<UpdateStatus>;
+  checkForUpdates(): Promise<UpdateStatus>;
+  downloadUpdate(): Promise<UpdateStatus>;
+  installUpdate(): Promise<void>;
+  onUpdateStatus(cb: (s: UpdateStatus) => void): void;
   exportZip(project: ProjectFile, audioAbsPath: string, includeAudio: boolean): Promise<Result<{ path: string; fileName: string; sha256: string } | null>>;
 
   getSettings(): Promise<Settings>;
@@ -124,6 +140,10 @@ export interface McsApi {
   gameOpenLogsFolder(): Promise<Result<true>>;
   gameDiagnostics(): Promise<Result<string>>;
   onGameProgress(cb: (p: GameProgress) => void): void;
+  /** Maestro's own songs (read-only, from the installed game). */
+  gameListOriginalSongs(): Promise<Result<Array<{ track: string; title: string; composer: string; collection: string }>>>;
+  /** Opens a game song in the editor as a study copy (all four difficulties, with the game audio in memory). */
+  gameOpenOriginalSong(track: string): Promise<Result<OpenedProject>>;
 
   smokeReport(report: unknown): void;
   smokeShot(name: string): Promise<boolean>;

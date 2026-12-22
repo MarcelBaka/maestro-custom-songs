@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import type { ChartIR } from "./chart-converter";
+import { getProfile, type GestureProfile } from "./gesture-mapper";
 import { GameAssets, packageOf, toPakPath } from "./game-assets";
 import { serializePackage, type PackageModel } from "./pak/package";
 import type { Property, PropValue } from "./pak/properties";
@@ -61,9 +62,17 @@ export interface GeneratedSong {
   cover: "package" | "procedural";
 }
 
-/** Asset-safe name: letters, digits and underscore only (dots would break object paths). */
+/** Unreal reads a trailing "_2020" of a name as a separate number ("_001" is kept: it has a leading zero). */
+export const NUMBERED_NAME = /_(0|[1-9]\d*)$/;
+
+/**
+ * Asset-safe name: letters, digits and underscore only (dots would break object paths). It never ends in a
+ * number: the game would look for (name, 2020) while the pak stores the plain text "name_2020", and the song
+ * would be missing from the menu.
+ */
 export function assetNameFor(songId: string): string {
-  const s = songId.replace(/[^A-Za-z0-9_]/g, "_");
+  let s = songId.replace(/[^A-Za-z0-9_]/g, "_");
+  if (NUMBERED_NAME.test(s)) s += "_s";
   if (!/^[A-Za-z0-9_]{3,60}$/.test(s)) throw new GeneratorError(`song id "${songId}" cannot be turned into an asset name`);
   return `MCS_${s}`;
 }
@@ -228,7 +237,34 @@ function scoreBeatsValue(templateArr: PropValue, ir: ChartIR): PropValue {
   return { ...templateArr, items };
 }
 
-function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR): PackageModel {
+/** Section name in this score: VR `Score_400_<side>`, flat screen `Score_Flat_<mapped side>`. */
+function sectionName(profile: GestureProfile, side: number, flat: boolean): string {
+  if (!flat) return `${profile.vrSectionPrefix}${side}`;
+  const f = profile.flatSide[side];
+  if (f === undefined) throw new GeneratorError(`no flat-screen section for side ${side}`);
+  return `${profile.flatSectionPrefix}${f}`;
+}
+
+/** Items cloned from the template's first entry, so the struct layout is the game's own. */
+function structItems(templateArr: PropValue, structName: string, rows: Array<Record<string, PropValue>>): PropValue {
+  if (templateArr.kind !== "array" || templateArr.innerStruct !== structName) throw new GeneratorError(`template ${structName} list has an unexpected type`);
+  const sample = templateArr.items[0];
+  if (!sample || sample.kind !== "struct") throw new GeneratorError(`template ${structName} list is empty: cannot copy its layout`);
+  return {
+    ...templateArr,
+    items: rows.map((row) => ({
+      kind: "struct",
+      structName,
+      fields: sample.fields.map((f) => {
+        if (!(f.name in row)) throw new GeneratorError(`${structName} has an unknown field ${f.name} in this build`);
+        return { ...f, value: row[f.name]! };
+      }),
+    })),
+  };
+}
+
+function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR, flat: boolean): PackageModel {
+  const profile = getProfile(ir.profile);
   const m = g.loadPackage(templatePkg);
   renamePackage(m, templatePkg, newPkg, [[objectPath(cuePkgOld), objectPath(cuePkgNew)], [cuePkgOld, cuePkgNew]]);
   const p = propsOf(m);
@@ -236,17 +272,37 @@ function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOl
   setValue(p, "NumInitialBeatsToSkip", { kind: "int", value: ir.countInBeats });
   setValue(p, "ApplauseTime", { kind: "float", value: ir.applauseTimeSec });
   setValue(p, "ScoreBeats", scoreBeatsValue(find(p, "ScoreBeats").value, ir));
-  for (const name of ["ScoreDynamics", "ScoreCues"]) {
-    const v = find(p, name).value;
-    if (v.kind === "array") setValue(p, name, { ...v, items: [] });
-  }
+  const cues = find(p, "ScoreCues").value;
+  if (ir.cues.length) {
+    setValue(p, "ScoreCues", structItems(cues, "ScoreCue", ir.cues.map((c) => ({
+      BeatIndex: { kind: "int", value: c.beatIndex } as PropValue,
+      Instrument: { kind: "name", value: profile.cueInstruments[c.instrument] } as PropValue,
+    }))));
+  } else if (cues.kind === "array") setValue(p, "ScoreCues", { ...cues, items: [] });
+  const dyn = find(p, "ScoreDynamics").value;
+  if (ir.dynamics.length) {
+    const musicians = (dyn.kind === "array" && dyn.items[0]?.kind === "struct" ? dyn.items[0].fields.find((f) => f.name === "MusicianIds")?.value : undefined) as PropValue | undefined;
+    if (!musicians || musicians.kind !== "array") throw new GeneratorError("template ScoreDynamics has no MusicianIds list");
+    setValue(p, "ScoreDynamics", structItems(dyn, "ScoreDynamics", ir.dynamics.map((d) => ({
+      DynamicsType: { kind: "enum", enumType: "EDynamicsType", value: profile.dynamicsEnum[d.kind]! } as PropValue,
+      Instrument: { kind: "name", value: sectionName(profile, d.side, flat) } as PropValue,
+      MusicianIds: { ...musicians, items: [] } as PropValue, // the whole section (the game also has entries without musicians)
+      BeatIndexBegin: { kind: "int", value: d.beginBeat } as PropValue,
+      BeatIndexEnd: { kind: "int", value: d.endBeat } as PropValue,
+    }))));
+  } else if (dyn.kind === "array") setValue(p, "ScoreDynamics", { ...dyn, items: [] });
   const inst = find(p, "ScoreInstruments").value;
-  if (inst.kind === "array" && inst.items[0]?.kind === "struct") {
+  if (ir.sections.length) {
+    setValue(p, "ScoreInstruments", structItems(inst, "ScoreInstrument", ir.sections.map((s) => ({
+      BeatIndexBegin: { kind: "int", value: s.beatIndex } as PropValue,
+      Instrument: { kind: "name", value: sectionName(profile, s.side, flat) } as PropValue,
+    }))));
+  } else if (inst.kind === "array" && inst.items[0]?.kind === "struct") {
     const first = inst.items[0];
     setValue(p, "ScoreInstruments", { ...inst, items: [{ ...first, fields: first.fields.map((f) => (f.name === "BeatIndexBegin" ? { ...f, value: { kind: "int", value: ir.countInBeats } as PropValue } : f)) }] });
   }
   // Own signature of our own chart — never a copied one. Meaning of the field is unconfirmed.
-  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]) })).digest("hex");
+  const sig = createHash("md5").update(JSON.stringify({ beats: ir.beats, events: ir.events.map((e) => [e.beatIndex, e.tokens, e.tokenType]), sections: ir.sections, dynamics: ir.dynamics, cues: ir.cues })).digest("hex");
   setValue(p, "HashSignature", { kind: "str", value: sig });
   return m;
 }
@@ -287,9 +343,10 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     },
   });
 
-  // SoundCue: both wave players → our wave
+  // SoundCue: both wave players → our wave. The players also hold a hard reference (an import: package plus
+  // object name), and that is what the game plays: with only the package renamed the song is silent.
   const cm = g.loadPackage(T.cue);
-  renamePackage(cm, T.cue, C, [[objectPath(T.wave), objectPath(W)], [objectPath(T.failWave), objectPath(W)], [T.wave, W], [T.failWave, W]]);
+  renamePackage(cm, T.cue, C, [[objectPath(T.wave), objectPath(W)], [objectPath(T.failWave), objectPath(W)], [T.wave, W], [T.failWave, W], [objectName(T.wave), objectName(W)], [objectName(T.failWave), objectName(W)]]);
   setValue(propsOf(cm), "Duration", { kind: "float", value: total });
   models.set(C, { model: cm });
 
@@ -327,8 +384,8 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     const S = `${root}/Score_${A}_${slot}`;
     const SF = `${root}/Score_${A}_Flat_${slot}`;
     const M = `${root}/Map_${A}_${slot}`;
-    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir) });
-    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir) });
+    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir, false) });
+    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir, true) });
     const mm = g.loadPackage(T.maps.Easy);
     renamePackage(mm, T.maps.Easy, M, [[objectPath(T.score), objectPath(S)], [objectPath(T.flatScore), objectPath(SF)]]);
     const mp = propsOf(mm);

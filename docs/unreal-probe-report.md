@@ -190,7 +190,7 @@ Risks: `HashSignature`, mounting `~mods` in this build, orchestra animation from
 
 ## Stage D — prepared, waiting for the VR session
 
-[VR_TEST_GUIDE.md](VR_TEST_GUIDE.md): 12 acceptance criteria, install from the app or by hand, rollback, diagnostics before/after. On 2026-12-18 the test pak was installed into the game's `~mods` with the user's consent, through the app's installer (SHA-256 checked, `pakchunk*.pak` unchanged). The headset session has not taken place yet.
+[VR_TEST_GUIDE.md](VR_TEST_GUIDE.md): 12 acceptance criteria, install from the app or by hand, rollback, diagnostics before/after. On 2026-12-18 the test pak was installed into the game's `~mods` with the user's consent, through the app's installer (SHA-256 checked, `pakchunk*.pak` unchanged). Headset session 2026-12-20: mounting and the `DA_Tracks` overlay **work in game** (the song is listed, starts, gestures on time); the song's own audio is **not heard** — see [VR_TEST_GUIDE.md](VR_TEST_GUIDE.md#results).
 
 ## Stage E — app integration (2026-12-18)
 
