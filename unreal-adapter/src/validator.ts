@@ -11,7 +11,7 @@ import { gameReferences } from "./asset-generator";
 import { parsePackage, type PackageModel } from "./pak/package";
 import type { Property } from "./pak/properties";
 import { readPakFile, readPakIndex } from "./pak/reader";
-import type { GestureProfile } from "./gesture-mapper";
+import { CUE_TARGET_NAMES, type GestureProfile } from "./gesture-mapper";
 import { parseTextureTail } from "./texture-generator";
 
 export interface ValidationReport {
@@ -22,6 +22,9 @@ export interface ValidationReport {
   packages: number;
   tracks: string[];
 }
+
+/** Circles on a group of musicians rather than on one kind. */
+const FAMILY_CUES = new Set(["Tutti", "Strings", "Violins", "Woodwinds", "Brass", "Choir_Tutti"]);
 
 const prop = (ps: Property[], n: string) => ps.find((p) => p.name === n)?.value;
 
@@ -130,7 +133,7 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
         if (ins?.kind !== "name" || !sec.test(ins.value)) errors.push(`${pkg}: dynamics on unknown section ${JSON.stringify(ins)}`);
         if (begin < 0 || end < begin || end >= b.length) errors.push(`${pkg}: dynamics span ${begin}–${end} outside [0, ${b.length})`);
       }
-      const cueNames = new Set<string>(Object.values(profile.cueInstruments));
+      const cueNames = new Set<string>([...Object.values(profile.cueInstruments), ...Object.values(CUE_TARGET_NAMES)]);
       const sc = prop(d.properties, "ScoreCues");
       let lastCue = -1;
       if (sc?.kind === "array") for (const it of sc.items) {
@@ -153,6 +156,22 @@ export function validatePak(pakFile: string, game: GameAssets, profile: GestureP
       if (hs?.kind !== "str" || !/^[0-9a-f]{32}$/.test(hs.value)) errors.push(`${pkg}: HashSignature missing`);
     }
     if (cls === "MaestroMapAsset") {
+      // a circle for one kind of musician needs that musician on this song's stage
+      const load = (n: string) => {
+        const v = prop(d.properties, n);
+        const p = v?.kind === "softObject" ? packageOf(v.assetPath) : "";
+        const x = p ? (packages.get(p) ?? (game.find(`${p}.uasset`) ? game.loadPackage(p) : undefined))?.exports[0]?.data : undefined;
+        return x && "properties" in x ? x.properties : [];
+      };
+      const musicians = prop(load("OrchestraScore"), "MusiciansScoreAssets");
+      const onStage = new Set(musicians?.kind === "map" ? musicians.entries.map(([k]) => (k.kind === "name" ? k.value : "")) : []);
+      for (const s of onStage.size ? ["Score", "FlatScreenScore"] : []) {
+        const cues = prop(load(s), "ScoreCues");
+        for (const c of cues?.kind === "array" ? cues.items : []) {
+          const i = c.kind === "struct" ? prop(c.fields, "Instrument") : undefined;
+          if (i?.kind === "name" && !FAMILY_CUES.has(i.value) && !onStage.has(i.value)) { errors.push(`${pkg}: ${s} has a circle on ${i.value}, who is not on the stage`); break; }
+        }
+      }
       for (const tag of ["LeaderboardTag", "AchievementTag_FiveStars"]) {
         const v = prop(d.properties, tag);
         const name = v?.kind === "struct" ? prop(v.fields, "TagName") : undefined;

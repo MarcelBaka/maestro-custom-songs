@@ -4,6 +4,7 @@
  * diagnostics. Installing is always an explicit user action with a confirmation, because the
  * integration is experimental (IN_GAME_PARTIAL).
  */
+import { DEFAULT_ENSEMBLE, parseEnsemble, type EnsembleId } from "../core/ensemble";
 import * as arg from "../core/ipc-args";
 import { BrowserWindow, dialog, ipcMain, shell, app } from "electron";
 import { fork } from "node:child_process";
@@ -97,6 +98,16 @@ async function gameSongs(s: Settings) {
   return { ...cached, profile: getProfile(st.profile.gestureProfile) };
 }
 
+/** Valid stored choices only: the settings file can be edited by hand. */
+function ensemblesOf(s: Settings): Record<string, EnsembleId> {
+  const out: Record<string, EnsembleId> = {};
+  for (const [id, v] of Object.entries(s.ensembles ?? {})) {
+    const e = parseEnsemble(v);
+    if (e && e !== DEFAULT_ENSEMBLE) out[id] = e;
+  }
+  return out;
+}
+
 const LEVELS = { Easy: 3, Medium: 6, Hard: 9, Expert: 12 } as const;
 
 export function registerGameIpc(d: Deps) {
@@ -123,6 +134,7 @@ export function registerGameIpc(d: Deps) {
       ffmpeg: ffmpegAvailable(ffmpegPath(s)),
       autoRebuild: s.autoRebuild !== false,
       orchestraMode: s.orchestraMode ?? "reference",
+      ensembles: ensemblesOf(s),
     };
   }
 
@@ -147,7 +159,7 @@ export function registerGameIpc(d: Deps) {
         if (m.type === "result" && m.result) { settled = true; resolve(m.result); }
       });
       child.on("exit", (code) => { if (!settled) resolve({ ok: false, checks: [], error: `build worker exited with code ${code}` }); });
-      child.send({ pakDir: resolveLayout(s.gameRoot!).pakDir, candidates, profileId: status.profile!.gestureProfile, outDir: buildDir(), orchestra: s.orchestraMode ?? "reference", ffmpeg: ffmpegPath(s) });
+      child.send({ pakDir: resolveLayout(s.gameRoot!).pakDir, candidates, profileId: status.profile!.gestureProfile, outDir: buildDir(), orchestra: s.orchestraMode ?? "reference", ensembles: ensemblesOf(s), ffmpeg: ffmpegPath(s) });
     });
     writeFileSync(lastBuildFile(), JSON.stringify({ ...result, versions } satisfies StoredBuild, null, 2));
     if (result.ok) log().info("build finished", { sha256: result.build?.pakSha256, songs: result.build?.songs.map((x) => x.id), warnings: result.validation?.warnings });
@@ -203,6 +215,23 @@ export function registerGameIpc(d: Deps) {
       if (enabled) set.delete(id); else set.add(id);
       markPending({ disabledSongs: [...set] });
       return overview();
+    }),
+  );
+
+  ipcMain.handle("game:ensembles", () => guard(async () => ensemblesOf(d.loadSettings())));
+  ipcMain.handle("game:setEnsemble", (_e, idArg: unknown, ensembleArg: unknown) =>
+    guard(async () => {
+      const id = arg.songId(idArg);
+      const e = arg.ensemble(ensembleArg);
+      const s = d.loadSettings();
+      const all = ensemblesOf(s);
+      const before = all[id] ?? DEFAULT_ENSEMBLE;
+      if (e === DEFAULT_ENSEMBLE) delete all[id]; else all[id] = e;
+      // only a song that is in the library ends up in the pak; for the others the choice is just kept
+      const installed = (await d.manager().listInstalled()).some((x) => x.id === id);
+      if (installed && e !== before) markPending({ ensembles: all });
+      else d.saveSettings({ ...d.loadSettings(), ensembles: all });
+      return all;
     }),
   );
 

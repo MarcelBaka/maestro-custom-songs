@@ -1,6 +1,7 @@
 import type { ValidationIssue } from "../core/errors";
 import type { IndexResult, InstalledSong, InstallReceipt } from "../core/manager/modManager";
 import type { ProjectFile } from "../core/project";
+import type { EnsembleId } from "../core/ensemble";
 import type { GameReceipt, GameStatus } from "../../unreal-adapter/src/game-installer";
 import type { SongRow } from "../../unreal-adapter/src/song-states";
 import type { SteamGame } from "../../unreal-adapter/src/steam";
@@ -37,6 +38,8 @@ export interface Settings {
   /** Rebuild the pak in the background after song changes (never installs by itself). */
   autoRebuild?: boolean;
   orchestraMode?: "reference" | "copy" | "idle";
+  /** Who performs a song on the stage, by song id; the default orchestra is not stored. */
+  ensembles?: Record<string, EnsembleId>;
   ffmpegPath?: string;
 }
 
@@ -50,6 +53,7 @@ export interface GameOverview {
   ffmpeg: boolean;
   autoRebuild: boolean;
   orchestraMode: "reference" | "copy" | "idle";
+  ensembles: Record<string, EnsembleId>;
 }
 
 export interface GameProgress {
@@ -129,6 +133,9 @@ export interface McsApi {
   gameChooseFolder(): Promise<Result<GameOverview | null>>;
   gameSetSongEnabled(id: string, enabled: boolean): Promise<Result<GameOverview>>;
   gameSetOptions(o: { autoRebuild?: boolean; orchestraMode?: Settings["orchestraMode"] }): Promise<Result<GameOverview>>;
+  /** The performers the player picked, by song id. */
+  gameEnsembles(): Promise<Result<Record<string, EnsembleId>>>;
+  gameSetEnsemble(id: string, ensemble: EnsembleId): Promise<Result<Record<string, EnsembleId>>>;
   gameSongsChanged(): Promise<Result<true>>;
   gameRebuild(): Promise<Result<GameOverview>>;
   gameInstall(): Promise<Result<GameReceipt>>;

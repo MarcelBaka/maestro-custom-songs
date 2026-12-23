@@ -117,3 +117,6 @@ dialog.game-songs { width: min(640px, 92vw); background: var(--panel); color: va
 dialog.game-songs::backdrop { background: rgba(0, 0, 0, 0.55); }
 dialog.game-songs h3 { margin: 0 0 6px; font-family: var(--font-head); }
 dialog.game-songs input, dialog.game-songs select { width: 100%; margin: 6px 0; }
+.stage-bar { flex-wrap: wrap; }
+.performers { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.performers label { white-space: nowrap; }

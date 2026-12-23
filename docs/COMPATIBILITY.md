@@ -33,6 +33,7 @@ Any other EXE → `INCOMPATIBLE_BUILD`: the app does not install and only allows
 | `sides[]` | `ScoreInstruments` `Score_400_<side>` / `Score_Flat_<75,105,135>` | flat-screen pairing from the game's VR/flat chart pairs |
 | `dynamics[]` | `ScoreDynamics` (Sustain, Cut, Contain, Crescendo, Decrescendo), no musician list | long lines; the game puts them beside the notes |
 | `cues[]` | `ScoreCues` (beat, instrument name), VR and flat screen | 19 instruments: those the game cues in the template's orchestra; confirmed in a headset on 2026-12-22 (player's report) |
+| performers (app setting, not in the beatmap) | `OrchestraConfigAsset` and `OrchestraScore` of a base-game song (O Fortuna, Winter or Caravan): referenced whole, or our copy with the other seats emptied and only the picked musicians listed | the choir is shown by the groups listed in `OrchestraScore`; circles on absent musicians move to someone who is there; orchestra and choir **seen in a headset on 2026-12-23** (recorded: whole song played, choir on the stage, circles hit); the other choices only checked offline, **not yet seen in a headset** |
 | `type: hold` | **not supported** | the game has no "hold" gesture; holding is section dynamics — use `dynamics` (sustain) instead |
 | up to 3 gestures at once (accents count 2–3) | 1 `ScoreBeat` with 1–3 tokens | more → error |
 | difficulties (`difficulties`) | `TrackAsset.Easy/Medium/Hard/Expert` | sorted by `level`; missing slots share the map of the neighbouring difficulty |

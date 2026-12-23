@@ -85,6 +85,11 @@
       </div>
 
       <canvas id="timeline"></canvas>
+      <div id="stage-bar" class="selection-bar stage-bar" hidden>
+        <label>View <select id="preview-view"><option value="stage">On the stage</option><option value="lanes">Falling notes</option></select></label>
+        <label>Performers</label><span id="stage-performers"></span>
+        <span class="muted">Saved for this song and used the next time the game file is built</span>
+      </div>
       <div id="selection-bar" class="selection-bar" hidden>
         <span id="selection-count"></span>
         <button id="sel-accent2" class="secondary" title="Both hands — Maestro's yellow notes (key 2)">✋✋ ×2</button>
@@ -214,7 +219,7 @@
       <p id="installed-empty" class="muted">No songs installed.</p>
     </section>
     <section id="tab-game" class="tab">
-      <p class="banner warn">The Maestro integration is experimental. Headset tests up to 2026-12-22: songs are listed and play with their own audio, gestures on time, circles and long lines register; removing the mod is not tested yet. The original game files are never modified.</p>
+      <p class="banner warn">The Maestro integration is experimental. Headset tests up to 2026-12-22: songs are listed and play with their own audio, gestures on time, circles and long lines register; removing the mod and performers other than the symphony orchestra are not tested yet. The original game files are never modified.</p>
       <fieldset>
         <legend>Game</legend>
         <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Choose Folder…</button></p>
@@ -247,7 +252,7 @@
       </fieldset>
       <h2>Songs in the Pak</h2>
       <table>
-        <thead><tr><th>Active</th><th>Title</th><th>ID</th><th>Version</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Active</th><th>Title</th><th>ID</th><th>Version</th><th>Performers</th><th>Status</th><th></th></tr></thead>
         <tbody id="g-songs"></tbody>
       </table>
       <p id="g-songs-empty" class="muted">No songs installed — add them on the Mod Manager tab.</p>

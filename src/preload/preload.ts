@@ -44,6 +44,8 @@ const api: McsApi = {
   gameOverview: call("game:overview") as McsApi["gameOverview"],
   gameDetect: call("game:detect") as McsApi["gameDetect"],
   gameChooseFolder: call("game:chooseFolder") as McsApi["gameChooseFolder"],
+  gameEnsembles: call("game:ensembles") as McsApi["gameEnsembles"],
+  gameSetEnsemble: call("game:setEnsemble") as McsApi["gameSetEnsemble"],
   gameSetSongEnabled: call("game:setSongEnabled") as McsApi["gameSetSongEnabled"],
   gameSetOptions: call("game:setOptions") as McsApi["gameSetOptions"],
   gameSongsChanged: call("game:songsChanged") as McsApi["gameSongsChanged"],

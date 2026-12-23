@@ -2,6 +2,7 @@
  * Versioned lane → gesture profiles. A profile is tied to a game build and carries its verification
  * status; "hypothesis" profiles must never be presented as confirmed.
  */
+import type { CueTarget } from "../../src/core/ensemble";
 import type { CueInstrument } from "../../src/core/types";
 
 /**
@@ -42,6 +43,17 @@ export interface GestureProfile {
 
 /** As written in the ScoreCues of the game's Dvořák score, whose orchestra our songs use (build 27226664). */
 const CUE_INSTRUMENT_NAMES: Record<CueInstrument, string> = { tutti: "Tutti", strings: "Strings", violins: "Violins", violin1: "Violin1", violin2: "Violin2", viola: "Viola", cello: "Cello", doubleBass: "DoubleBass", woodwinds: "Woodwinds", flute: "Flute", oboe: "Oboe", clarinet: "Clarinette", bassoon: "Bassoon", brass: "Brass", horn: "FrenchHorn", trumpet: "Trumpet", trombone: "Trombone", timpani: "Timpani", cymbals: "Cymbals" };
+
+/** The game's names for the places a circle can point at (each exists in the stage setup that needs it, see ensembles.ts). */
+export const CUE_TARGET_NAMES: Record<CueTarget, string> = {
+  tutti: "Tutti", strings: "Strings", violins: "Violins", woodwinds: "Woodwinds", brass: "Brass", choir: "Choir_Tutti",
+  violin1: "Violin1", violin2: "Violin2", viola: "Viola", cello: "Cello", doubleBass: "DoubleBass",
+  flute: "Flute", oboe: "Oboe", clarinet: "Clarinette", bassoon: "Bassoon",
+  horn: "FrenchHorn", trumpet: "Trumpet", trombone: "Trombone", tuba: "Tuba",
+  timpani: "Timpani", cymbals: "Cymbals", bassDrum: "BassDrum", piano: "Piano",
+  violinSolo: "ViolinSolo", harpsichord: "Harpsichord", saxophone: "Saxophone", drums: "Drum",
+  choirLeft: "Choir_Left", choirCenter: "Choir_Center", choirRight: "Choir_Right",
+};
 
 export const PROFILES: Record<string, GestureProfile> = {
   "maestro-27226664-v2": {
