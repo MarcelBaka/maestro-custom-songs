@@ -3,6 +3,7 @@
  * the others), then builds the eligible ones and validates the result.
  */
 import { join } from "node:path";
+import type { EnsembleId } from "../../src/core/ensemble";
 import type { OrchestraMode } from "./asset-generator";
 import { convertChart, ConversionError } from "./chart-converter";
 import { GameAssets } from "./game-assets";
@@ -47,6 +48,7 @@ export function buildForApp(opts: {
   profile: GestureProfile;
   outDir: string;
   orchestra?: OrchestraMode;
+  ensembles?: Record<string, EnsembleId>;
   ffmpeg?: string;
   onProgress?: (step: string, done: number, total: number) => void;
 }): AppBuildResult {
@@ -54,7 +56,7 @@ export function buildForApp(opts: {
   const ok = opts.candidates.filter((c, i) => checks[i]!.ok);
   if (!ok.length) return { ok: false, checks, error: "no song can be built (see per-song reasons)" };
   try {
-    const build = buildCustomSongsPak({ pakDir: opts.pakDir, songSources: ok.map((c) => c.dir), profile: opts.profile, outDir: opts.outDir, pakName: DEFAULT_PAK_NAME, ffmpeg: opts.ffmpeg, orchestra: opts.orchestra, onProgress: opts.onProgress });
+    const build = buildCustomSongsPak({ pakDir: opts.pakDir, songSources: ok.map((c) => c.dir), profile: opts.profile, outDir: opts.outDir, pakName: DEFAULT_PAK_NAME, ffmpeg: opts.ffmpeg, orchestra: opts.orchestra, ensembles: opts.ensembles, onProgress: opts.onProgress });
     opts.onProgress?.("validation", 1, 1);
     const validation = validatePak(join(opts.outDir, DEFAULT_PAK_NAME), new GameAssets(opts.pakDir), opts.profile, build.catalog.added);
     return { ok: validation.ok, checks, build, validation, error: validation.ok ? undefined : "validation failed" };

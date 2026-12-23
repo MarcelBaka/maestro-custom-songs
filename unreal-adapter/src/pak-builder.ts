@@ -13,6 +13,7 @@ import { GameAssets } from "./game-assets";
 import type { GestureProfile } from "./gesture-mapper";
 import { readSong, type SongInput } from "./package-reader";
 import { buildPak } from "./pak/writer";
+import type { EnsembleId } from "../../src/core/ensemble";
 import { sha256Hex } from "../../src/core/hash";
 
 export const DEFAULT_PAK_NAME = "MaestroCustomSongs_P.pak";
@@ -21,7 +22,7 @@ export interface BuildResult {
   pakPath: string;
   pakSha256: string;
   pakSize: number;
-  songs: Array<{ id: string; title: string; assetName: string; track: string; slots: Record<GameSlot, string>; notes: number; orchestra: OrchestraMode; cover: "package" | "procedural"; externalReferences: string[] }>;
+  songs: Array<{ id: string; title: string; assetName: string; track: string; slots: Record<GameSlot, string>; notes: number; orchestra: OrchestraMode; ensemble: EnsembleId; cover: "package" | "procedural"; externalReferences: string[] }>;
   catalog: { originalEntries: number; added: string[] };
 }
 
@@ -32,7 +33,7 @@ export function assignSlots(difficulties: Array<{ id: string; level: number }>):
   return Object.fromEntries(GAME_SLOTS.map((s, i) => [s, sorted[Math.floor((i * sorted.length) / GAME_SLOTS.length)]!.id])) as Record<GameSlot, string>;
 }
 
-function songForGame(input: SongInput, profile: GestureProfile, workDir: string, ffmpeg?: string, orchestra?: OrchestraMode): SongForGame {
+function songForGame(input: SongInput, profile: GestureProfile, workDir: string, ffmpeg?: string, orchestra?: OrchestraMode, ensemble?: EnsembleId): SongForGame {
   const m = input.manifest;
   const slots = assignSlots(m.difficulties);
   const timings = new Set(m.difficulties.map((d) => JSON.stringify(input.beatmaps.get(d.id)!.timing.bpm)));
@@ -63,6 +64,7 @@ function songForGame(input: SongInput, profile: GestureProfile, workDir: string,
     oggInfo,
     cover: input.cover,
     orchestra,
+    ensemble,
     ffmpeg,
   };
 }
@@ -75,6 +77,8 @@ export function buildCustomSongsPak(opts: {
   pakName?: string;
   ffmpeg?: string;
   orchestra?: OrchestraMode;
+  /** Performers by song id; songs without an entry keep the default orchestra. */
+  ensembles?: Record<string, EnsembleId>;
   onProgress?: (step: string, done: number, total: number) => void;
 }): BuildResult {
   const g = new GameAssets(opts.pakDir);
@@ -98,7 +102,7 @@ export function buildCustomSongsPak(opts: {
     let done = 0;
     for (const input of inputs) {
       opts.onProgress?.(`audio + assets: ${input.manifest.id}`, done, total);
-      const gs = generateSong(g, songForGame(input, opts.profile, work, opts.ffmpeg, opts.orchestra));
+      const gs = generateSong(g, songForGame(input, opts.profile, work, opts.ffmpeg, opts.orchestra, opts.ensembles?.[input.manifest.id]));
       done++;
       generated.push(gs);
     }
@@ -120,7 +124,7 @@ export function buildCustomSongsPak(opts: {
         const sfg = inputs[i]!;
         const slots = assignSlots(sfg.manifest.difficulties);
         const notes = sfg.beatmaps.get(slots.Easy)!.notes.length;
-        return { id: gs.id, title: sfg.manifest.title, assetName: gs.assetName, track: gs.trackObjectPath, slots, notes, orchestra: gs.orchestra, cover: gs.cover, externalReferences: gs.externalReferences };
+        return { id: gs.id, title: sfg.manifest.title, assetName: gs.assetName, track: gs.trackObjectPath, slots, notes, orchestra: gs.orchestra, ensemble: gs.ensemble, cover: gs.cover, externalReferences: gs.externalReferences };
       }),
       catalog: { originalEntries: catalog.originalEntries.length, added: catalog.addedEntries },
     };

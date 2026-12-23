@@ -4,6 +4,7 @@
  */
 import { buildForApp, type SongCandidate } from "../../unreal-adapter/src/song-builder";
 import { getProfile } from "../../unreal-adapter/src/gesture-mapper";
+import type { EnsembleId } from "../core/ensemble";
 import type { OrchestraMode } from "../../unreal-adapter/src/asset-generator";
 
 export interface WorkerRequest {
@@ -12,6 +13,7 @@ export interface WorkerRequest {
   profileId: string;
   outDir: string;
   orchestra?: OrchestraMode;
+  ensembles?: Record<string, EnsembleId>;
   ffmpeg?: string;
 }
 
@@ -23,6 +25,7 @@ process.on("message", (req: WorkerRequest) => {
       profile: getProfile(req.profileId),
       outDir: req.outDir,
       orchestra: req.orchestra,
+      ensembles: req.ensembles,
       ffmpeg: req.ffmpeg,
       onProgress: (step, done, total) => process.send?.({ type: "progress", step, done, total }),
     });

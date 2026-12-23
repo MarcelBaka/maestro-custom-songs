@@ -1,4 +1,5 @@
 import { assertAllowedUrl, SONG_ID_RE } from "./manager/modManager";
+import { parseEnsemble, type EnsembleId } from "./ensemble";
 import { parseProject, type ProjectFile } from "./project";
 
 /**
@@ -57,6 +58,13 @@ export function indexUrl(v: unknown): string {
     throw new IpcArgError((e as Error).message);
   }
   return url;
+}
+
+/** Who performs a song (game:setEnsemble). */
+export function ensemble(v: unknown): EnsembleId {
+  const e = parseEnsemble(v);
+  if (!e) throw new IpcArgError("not a valid choice of performers");
+  return e;
 }
 
 /** game:setOptions — only these two fields; anything else (folders, song lists) is not settable from the UI. */

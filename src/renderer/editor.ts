@@ -13,7 +13,10 @@ import type { AudioFilePayload, DroppedResult, OpenedProject, Result } from "../
 import { AudioEngine } from "./audioEngine";
 import { History } from "./history";
 import { $, button, el, toast } from "./ui";
+import { DEFAULT_ENSEMBLE, type EnsembleId } from "../core/ensemble";
+import { performerPicker } from "./performers";
 import { drawPreview, type Flash } from "./preview";
+import { drawStage, watching } from "./stage";
 import { computePeaks, draw, DYNAMICS_LOOK, inGutter, laneAt, laneRowY, LANES, LAYOUT, msToX, stripPart, theme, xToMs, type View } from "./waveform";
 
 export class Editor {
@@ -43,6 +46,10 @@ export class Editor {
   private checks: { notes: Note[]; issues: PlayIssue[]; flags: Map<string, PlayIssueKind> } | null = null;
   /** Game-style preview instead of the timeline. */
   previewMode = false;
+  /** The preview shows the stage from the conductor's desk, or the notes in columns. */
+  previewView: "stage" | "lanes" = localStorage.getItem("mcs-preview-view") === "lanes" ? "lanes" : "stage";
+  /** Performers by song id, as saved by the app. */
+  private ensembles: Record<string, EnsembleId> = {};
   play: PlayAlong | null = null;
   private flashes: Flash[] = [];
   private taps: number[] = [];
@@ -193,6 +200,10 @@ export class Editor {
     $("#btn-automap").onclick = () => void this.runAutoMap();
     $("#btn-tap").onclick = () => this.tap();
     $("#btn-preview").onclick = () => this.togglePreview();
+    $<HTMLSelectElement>("#preview-view").onchange = (e) => {
+      this.previewView = (e.target as HTMLSelectElement).value === "lanes" ? "lanes" : "stage";
+      localStorage.setItem("mcs-preview-view", this.previewView);
+    };
     $("#sel-mirror").onclick = () => this.mirrorSelection();
     $("#sel-accent2").onclick = () => this.styleSelection("accent2");
     $("#sel-accent3").onclick = () => this.styleSelection("accent3");
@@ -631,8 +642,14 @@ export class Editor {
   render(): void {
     if (this.previewMode) {
       const pos = this.engine.positionMs();
-      for (const i of this.play?.update(pos) ?? []) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: theme.bad, at: performance.now() });
+      const missed = this.play?.update(pos) ?? [];
+      if (!watching(this.play)) for (const i of missed) this.flashes.push({ lane: this.play!.notes[i]!.lane, text: "Miss", color: theme.bad, at: performance.now() });
       this.flashes = this.flashes.filter((f) => performance.now() - f.at < 500);
+      if (this.previewView === "stage") {
+        const p = this.project;
+        drawStage(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), sides: this.sides, dynamics: this.dynamics, cues: this.cues, positionMs: pos, playing: this.engine.playing, bpm: p.timing.bpm, offsetMs: p.timing.offsetMs, play: this.play, flashes: this.flashes, now: performance.now(), title: p.meta.title, artist: p.meta.artist, ensemble: this.ensemble });
+        return;
+      }
       drawPreview(this.canvas, { notes: this.play?.notes ?? sortNotes(this.notes), positionMs: pos, play: this.play, flashes: this.flashes, now: performance.now(), dynamics: this.dynamics, cues: this.cues });
       return;
     }
@@ -888,6 +905,29 @@ export class Editor {
 
   // ------------------------------------------------------------ game-style preview
 
+  get ensemble(): EnsembleId {
+    return this.ensembles[this.project.meta.id] ?? DEFAULT_ENSEMBLE;
+  }
+
+  async loadEnsembles(): Promise<void> {
+    const r = await window.mcs.gameEnsembles();
+    if (r.ok) this.ensembles = r.value;
+    this.renderStageBar();
+  }
+
+  setEnsemble(e: EnsembleId): void {
+    const id = this.project.meta.id;
+    this.ensembles = { ...this.ensembles, [id]: e };
+    this.renderStageBar();
+    void window.mcs.gameSetEnsemble(id, e).then((r) => { if (!r.ok) toast("The performers are kept only until the app closes: give the song an ID first", "warn"); });
+  }
+
+  private renderStageBar(): void {
+    $("#stage-bar").hidden = !this.previewMode;
+    $<HTMLSelectElement>("#preview-view").value = this.previewView;
+    $("#stage-performers").replaceChildren(performerPicker(this.ensemble, (e) => this.setEnsemble(e)));
+  }
+
   togglePreview(): void {
     if (!this.previewMode && !this.engine.buffer) return toast("Import a song first", "warn");
     this.previewMode = !this.previewMode;
@@ -895,6 +935,8 @@ export class Editor {
     btn.classList.toggle("active", this.previewMode);
     btn.textContent = this.previewMode ? "✕ Exit preview" : "🎮 Game preview";
     this.canvas.style.cursor = this.previewMode ? "default" : "pointer";
+    this.renderStageBar();
+    if (this.previewMode) void this.loadEnsembles();
     if (this.previewMode) {
       // after the song ended, play() rewinds to the start: score from there, not from the end
       if (!this.engine.playing && this.engine.positionMs() >= this.durationMs - 1) this.engine.seek(0);
@@ -923,7 +965,7 @@ export class Editor {
 
   private previewSummary(): void {
     const p = this.play;
-    if (!p || p.counts.perfect + p.counts.good + p.counts.miss === 0) return;
+    if (!p || watching(p)) return; // only watched: there is nothing to score
     toast(`Preview: ${p.counts.perfect} perfect, ${p.counts.good} good, ${p.counts.miss} missed — accuracy ${Math.round(p.accuracy * 100)}%, best combo ${p.maxCombo}`);
   }
 

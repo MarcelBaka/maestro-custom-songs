@@ -7,7 +7,9 @@
  */
 import { createHash } from "node:crypto";
 import type { ChartIR } from "./chart-converter";
-import { getProfile, type GestureProfile } from "./gesture-mapper";
+import { cueTarget, DEFAULT_ENSEMBLE, type EnsembleId } from "../../src/core/ensemble";
+import { filterMusicians, filterSeats, stageSource } from "./ensembles";
+import { CUE_TARGET_NAMES, getProfile, type GestureProfile } from "./gesture-mapper";
 import { GameAssets, packageOf, toPakPath } from "./game-assets";
 import { serializePackage, type PackageModel } from "./pak/package";
 import type { Property, PropValue } from "./pak/properties";
@@ -43,6 +45,8 @@ export interface SongForGame {
   /** Cover image from the song package (PNG/JPG); without it an original procedural cover is drawn. */
   cover?: Uint8Array;
   orchestra?: OrchestraMode;
+  /** Who is on the stage (default: the template's orchestra). Other choices ignore `orchestra`. */
+  ensemble?: EnsembleId;
   ffmpeg?: string;
 }
 
@@ -59,6 +63,7 @@ export interface GeneratedSong {
   externalReferences: string[];
   template: string;
   orchestra: OrchestraMode;
+  ensemble: EnsembleId;
   cover: "package" | "procedural";
 }
 
@@ -263,7 +268,7 @@ function structItems(templateArr: PropValue, structName: string, rows: Array<Rec
   };
 }
 
-function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR, flat: boolean): PackageModel {
+function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOld: string, cuePkgNew: string, ir: ChartIR, flat: boolean, ensemble: EnsembleId): PackageModel {
   const profile = getProfile(ir.profile);
   const m = g.loadPackage(templatePkg);
   renamePackage(m, templatePkg, newPkg, [[objectPath(cuePkgOld), objectPath(cuePkgNew)], [cuePkgOld, cuePkgNew]]);
@@ -276,7 +281,7 @@ function buildScore(g: GameAssets, templatePkg: string, newPkg: string, cuePkgOl
   if (ir.cues.length) {
     setValue(p, "ScoreCues", structItems(cues, "ScoreCue", ir.cues.map((c) => ({
       BeatIndex: { kind: "int", value: c.beatIndex } as PropValue,
-      Instrument: { kind: "name", value: profile.cueInstruments[c.instrument] } as PropValue,
+      Instrument: { kind: "name", value: ensemble === DEFAULT_ENSEMBLE ? profile.cueInstruments[c.instrument] : CUE_TARGET_NAMES[cueTarget(ensemble, c.instrument)] } as PropValue,
     }))));
   } else if (cues.kind === "array") setValue(p, "ScoreCues", { ...cues, items: [] });
   const dyn = find(p, "ScoreDynamics").value;
@@ -316,6 +321,8 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   const TR = `${root}/DA_Track_${A}`;
   const COV = `${root}/T_${A}_Cover`;
   const ORC = `${root}/OrchestraScore_${A}`;
+  const STAGE = `${root}/DA_Orchestra_${A}`;
+  const ensemble = song.ensemble ?? DEFAULT_ENSEMBLE;
   const total = song.oggInfo.durationSec;
   const models = new Map<string, { model: PackageModel; patch?: Parameters<typeof serializePackage>[1]; serialize?: () => ReturnType<typeof serializePackage> }>();
 
@@ -359,7 +366,26 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   // Orchestra score
   const orchestraMode = song.orchestra ?? "reference";
   let orchestraPath = objectPath(T.orchestraScore);
-  if (orchestraMode !== "reference") {
+  let stagePkg = T.orchestraConfig;
+  const stage = stageSource(ensemble);
+  if (stage) {
+    // another song's musicians: referenced as they are, or our copy without the ones that were not picked
+    const from = resolveTemplate(g, stage.track);
+    orchestraPath = objectPath(from.orchestraScore);
+    stagePkg = from.orchestraConfig;
+    if (stage.keep) {
+      const om = g.loadPackage(from.orchestraScore);
+      renamePackage(om, from.orchestraScore, ORC);
+      setValue(propsOf(om), "MusiciansScoreAssets", filterMusicians(find(propsOf(om), "MusiciansScoreAssets").value, stage.keep));
+      models.set(ORC, { model: om });
+      orchestraPath = objectPath(ORC);
+      const sm = g.loadPackage(from.orchestraConfig);
+      renamePackage(sm, from.orchestraConfig, STAGE);
+      setValue(propsOf(sm), "Seats", filterSeats(find(propsOf(sm), "Seats").value, stage.keep, stage.move));
+      models.set(STAGE, { model: sm });
+      stagePkg = STAGE;
+    }
+  } else if (orchestraMode !== "reference") {
     const om = g.loadPackage(T.orchestraScore);
     renamePackage(om, T.orchestraScore, ORC);
     if (orchestraMode === "idle") {
@@ -384,8 +410,8 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     const S = `${root}/Score_${A}_${slot}`;
     const SF = `${root}/Score_${A}_Flat_${slot}`;
     const M = `${root}/Map_${A}_${slot}`;
-    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir, false) });
-    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir, true) });
+    models.set(S, { model: buildScore(g, T.score, S, T.cue, C, ir, false, ensemble) });
+    models.set(SF, { model: buildScore(g, T.flatScore, SF, T.cue, C, ir, true, ensemble) });
     const mm = g.loadPackage(T.maps.Easy);
     renamePackage(mm, T.maps.Easy, M, [[objectPath(T.score), objectPath(S)], [objectPath(T.flatScore), objectPath(SF)]]);
     const mp = propsOf(mm);
@@ -413,6 +439,7 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
   for (const slot of GAME_SLOTS) {
     trackRenames.push([T.maps[slot], mapPkgs[slot]], [objectName(T.maps[slot]), objectName(mapPkgs[slot])]);
   }
+  if (stagePkg !== T.orchestraConfig) trackRenames.push([T.orchestraConfig, stagePkg], [objectName(T.orchestraConfig), objectName(stagePkg)]);
   renamePackage(tm, T.track, TR, trackRenames);
   const tp = propsOf(tm);
   setValue(tp, "Name", text(song.title));
@@ -433,5 +460,5 @@ export function generateSong(g: GameAssets, song: SongForGame, templateTrack = D
     files.set(toPakPath(pkg, ".uexp"), out.uexp);
     for (const r of gameReferences(model)) if (!models.has(r)) external.add(r);
   }
-  return { id: song.id, assetName: A, root, trackObjectPath: objectPath(TR), files, packages: [...models.keys()], externalReferences: [...external].sort(), template: T.track, orchestra: orchestraMode, cover: song.cover ? "package" : "procedural" };
+  return { id: song.id, assetName: A, root, trackObjectPath: objectPath(TR), files, packages: [...models.keys()], externalReferences: [...external].sort(), template: T.track, orchestra: orchestraMode, ensemble, cover: song.cover ? "package" : "procedural" };
 }

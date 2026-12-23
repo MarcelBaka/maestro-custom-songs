@@ -283,6 +283,30 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         const p = editor.play;
         (report as unknown as { preview: unknown }).preview = { mode: editor.previewMode, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
         report.checks.gamePreview = editor.previewMode && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1;
+        // performers: picked in the preview, kept by the app for this song, shown on the game tab; the other view draws too
+        const stageH = editor.canvas.height;
+        const picker = () => document.querySelector<HTMLSelectElement>("#stage-performers select")!;
+        picker().value = "choir";
+        picker().dispatchEvent(new Event("change"));
+        await sleep(400);
+        const kept = await window.mcs.gameEnsembles();
+        await window.mcs.smokeShot("stage-choir");
+        picker().value = "custom";
+        picker().dispatchEvent(new Event("change"));
+        const boxes = document.querySelectorAll("#stage-performers input[type=checkbox]").length;
+        const view = document.querySelector<HTMLSelectElement>("#preview-view")!;
+        view.value = "lanes";
+        view.dispatchEvent(new Event("change"));
+        await sleep(150);
+        const lanesH = editor.canvas.height;
+        view.value = "stage";
+        view.dispatchEvent(new Event("change"));
+        editor.setEnsemble("orchestra");
+        await sleep(300);
+        const back = await window.mcs.gameEnsembles();
+        report.checks.performers = kept.ok && kept.value[song.id] === "choir" && back.ok && !(song.id in back.value) && boxes === 7 && stageH > lanesH;
+        (report as unknown as { performers: unknown }).performers = { kept, back, boxes, stageH, lanesH };
+        report.ok = report.ok && report.checks.performers;
         editor.togglePreview();
         // entering the preview after the song ended starts from the beginning with every note open (PR #3 review)
         editor.engine.seek(editor.engine.durationMs);

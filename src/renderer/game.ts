@@ -1,4 +1,6 @@
 import type { GameOverview, Result } from "../shared/api";
+import { DEFAULT_ENSEMBLE } from "../core/ensemble";
+import { performerPicker } from "./performers";
 import { $, button, el, toast } from "./ui";
 
 const COMPAT_LABEL: Record<string, [string, string]> = {
@@ -138,7 +140,7 @@ export class GameView {
         cb.disabled = !s.valid || !s.hasAudio;
         cb.onchange = () => this.run(() => window.mcs.gameSetSongEnabled(s.id, cb.checked));
         const [sl, sc] = SONG_LABEL[s.state]!;
-        return el("tr", {}, el("td", {}, cb), el("td", {}, s.title), el("td", { class: "mono" }, s.id), el("td", {}, s.version), el("td", {}, el("span", { class: `badge ${sc}`, title: s.reason ?? "" }, sl)), el("td", { class: "muted" }, s.reason ?? ""));
+        return el("tr", {}, el("td", {}, cb), el("td", {}, s.title), el("td", { class: "mono" }, s.id), el("td", {}, s.version), el("td", {}, performerPicker(d.ensembles[s.id] ?? DEFAULT_ENSEMBLE, (e) => void this.run(() => window.mcs.gameSetEnsemble(s.id, e)))), el("td", {}, el("span", { class: `badge ${sc}`, title: s.reason ?? "" }, sl)), el("td", { class: "muted" }, s.reason ?? ""));
       }),
     );
     $("#g-songs-empty").hidden = d.songs.length > 0;
