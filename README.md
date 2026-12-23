@@ -29,7 +29,7 @@ With the game detected, **Maestro songs…** in the editor opens any of the game
 ## Maestro (VR) quick start
 
 1. **Mod Manager:** install songs (from the index or a ZIP). ffmpeg must be on PATH.
-2. **Performers:** in the editor's Game preview, or per song on the **Maestro (VR)** tab, pick who plays: the orchestra, a choir, a soloist, a jazz band or your own mix (not tested in a headset yet).
+2. **Performers:** in the editor's Game preview, or per song on the **Maestro (VR)** tab, pick who plays: the orchestra, a choir, a soloist, a jazz band or your own mix (orchestra and choir seen in a headset, the other choices not yet).
 3. **Maestro (VR):** **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (with the game closed) → **Launch Maestro**.
 4. To roll back: **Remove Custom Songs Mod**. For problems: **Repair Installation**, **View Logs**, **Collect Diagnostics**.
 

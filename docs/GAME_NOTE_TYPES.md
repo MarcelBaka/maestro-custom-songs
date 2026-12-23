@@ -58,6 +58,7 @@ In the game this is the **circle**: a large ring closes on a small one over the 
 - A long line runs beside the gestures: its section is 50 (4 117) or 25 (1 437) to the left of the active one, on the same section only 439 times of 6 168; then there are gestures on only 3 % of its beats (elsewhere 62 %).
 - Long lines never overlap, and none of 11 468 cues comes during one.
 - Never two cues at once, and no cue before the first gesture.
+- On Easy and Medium no cue shares its beat with a gesture (0 of 4 575; the 45 songs of build 27226664, checked 2026-12-23); on Hard 1 803 of 3 369 do and on Expert 3 146 of 3 670, accents included. Our auto-map puts circles on bar starts, so on Easy they mostly do share the beat; they were still hit in the headset.
 - Cues per minute, median: 12 (Easy), 14, 19, 22 (Expert). Lines per minute rise from about 2 (Easy, mostly crescendo) to about 17 (Expert).
 - Colours: Sustain yellow, Contain blue; Low gestures are small blue notes.
 

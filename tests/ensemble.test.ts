@@ -46,7 +46,7 @@ describe("who performs a song", () => {
       expect(f.every((x, i) => !i || f[i - 1]!.ahead >= x.ahead)).toBe(true);
     }
     expect(figuresOf("soloViolin")).toHaveLength(1);
-    expect(figuresOf("smallChoir")).toHaveLength(18);
+    expect(figuresOf("smallChoir")).toHaveLength(27);
     expect(ensembleName("custom:strings+choirCenter")).toBe("Strings, Choir, centre");
   });
 });

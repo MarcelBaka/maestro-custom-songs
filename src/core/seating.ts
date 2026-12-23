@@ -3,7 +3,8 @@ import { playersOf, type EnsembleId, type Player } from "./ensemble";
 /**
  * Where the musicians sit, seen from the conductor: metres to the right, metres ahead, height of the floor.
  * Measured from the stage setups of the installed game (build 27226664) and rounded to 10 cm, so the preview in
- * the app has everyone in the right place. The choir's place is an estimate: it is not in the seat list.
+ * the app has everyone in the right place. The choir is not in the seat list: its place is an
+ * estimate from a recording of the game.
  */
 export type Spot = [right: number, ahead: number, up: number];
 export type Seating = Partial<Record<Player, Spot[]>>;
@@ -64,10 +65,17 @@ export const JAZZ_SEATS: Seating = {
   trumpet: [[-4.2, 5.4, 0.4], [-3.5, 6.2, 0.4], [-2.7, 6.8, 0.4], [-1.7, 7.2, 0.4]],
 };
 
-/** One choir group: three rows of six on the risers behind the orchestra (estimated). */
-const choirGroup = (from: number): Spot[] =>
-  [0, 1, 2].flatMap((row) => [0, 1, 2, 3, 4, 5].map((i): Spot => [from + i * 0.75 + (row % 2) * 0.35, 11.6 + row * 0.8, 1.5 + row * 0.45]));
-const CHOIR_SEATS: Seating = { choirLeft: choirGroup(-7.6), choirCenter: choirGroup(-2.05), choirRight: choirGroup(3.5) };
+/**
+ * One choir group: a third of the three rows that run without a gap in an arc behind the whole orchestra, from the
+ * bass drum to past the tuba (estimated from a recording of the game, 2026-12-23).
+ */
+const choirGroup = (third: number): Spot[] =>
+  [0, 1, 2].flatMap((row) => Array.from({ length: 9 }, (_, i): Spot => {
+    const angle = ((-41 + (third * 9 + i + (row % 2) * 0.5) * 3.1) * Math.PI) / 180, away = 12 + row * 0.8;
+    const at = (m: number) => Math.round(m * 10) / 10;
+    return [at(Math.sin(angle) * away), at(Math.cos(angle) * away), 1.5 + row * 0.45];
+  }));
+const CHOIR_SEATS: Seating = { choirLeft: choirGroup(0), choirCenter: choirGroup(1), choirRight: choirGroup(2) };
 
 export interface Figure { player: Player; right: number; ahead: number; up: number; /** stable number for looks and timing */ seed: number }
 
