@@ -12,7 +12,7 @@ A beatmap editor, mod manager and reference runtime for custom songs in Maestro.
 
 [![Video: Soviet Connection, a custom song played in Maestro with orchestra and choir](https://i.ytimg.com/vi/VBl7PBF7yIk/maxresdefault.jpg)](https://www.youtube.com/watch?v=VBl7PBF7yIk)
 
-The song itself is not included in this project. Choosing the performers, such as the choir in the video, is newer than version 0.3.0 and comes with the next release.
+The song itself is not included in this project. Choosing the performers, such as the choir in the video, needs version 0.4.0 or newer.
 
 Download the Windows installer from [Releases](https://github.com/MarcelBaka/maestro-custom-songs/releases/latest).
 
@@ -21,7 +21,7 @@ Download the Windows installer from [Releases](https://github.com/MarcelBaka/mae
 The Maestro build we examined (Steam app 2701700, build **27226664**) runs on **Unreal Engine 4.27** (PCVR). Details are in [docs/unreal-probe-report.md](docs/unreal-probe-report.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 - **Done, partly verified in VR (2026-12-20):** the app builds a `MaestroCustomSongs_P.pak` from the installed songs (our own UE 4.27 assets: SoundWave, SoundCue, ScoreAsset, MaestroMapAsset, TrackAsset, a cover and an overlay of the `DA_Tracks` catalog). It validates the pak offline and installs it to the game's `Content/Paks/~mods`, with backups, recovery and a lock while the game is running. The original game files are never modified.
-- **Headset test, 2026-12-20:** the game mounts the pak, lists "Custom Song Test" next to the original songs, plays it at every step from the menu to the applause and back, and the gestures come on time and in order (criteria 1–5 and 7–11 PASS). That pak was silent (criterion 6 FAIL). **Recorded headset run, 2026-12-21:** with the cause fixed our own audio plays, in sync for the whole song. **Headset run, 2026-12-22** (the user's report, no recording): circles (cues) and long lines beside the notes register. Not checked in a headset yet: the rollback (criterion 12). So the integration stays experimental (`IN_GAME_PARTIAL`, not `IN_GAME_VERIFIED`). Results: [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md#results).
+- **Headset test, 2026-12-20:** the game mounts the pak, lists "Custom Song Test" next to the original songs, plays it at every step from the menu to the applause and back, and the gestures come on time and in order (criteria 1–5 and 7–11 PASS). That pak was silent (criterion 6 FAIL). **Recorded headset run, 2026-12-21:** with the cause fixed our own audio plays, in sync for the whole song. **Headset run, 2026-12-22** (the user's report, no recording): circles (cues) and long lines beside the notes register. **Headset runs, 2026-12-23:** the orchestra with the choir (recorded) and the small choir (the user's report) appear on the stage. Not checked in a headset yet: the rollback (criterion 12). So the integration stays experimental (`IN_GAME_PARTIAL`, not `IN_GAME_VERIFIED`). Results: [docs/VR_TEST_GUIDE.md](docs/VR_TEST_GUIDE.md#results).
 - Lane mapping: lane 0=Down, 1=Left, 2=Right, 3=Up (token values read from the game). Hold notes are not supported because the game has no hold gesture; the build reports them instead of dropping them.
 - **Unity is a test environment** for the runtime, not part of the game. The C# `NullGameAdapter` is unchanged.
 - The `song.json`, `*.beatmap.json` and `index.json` formats and `.mcsproj` projects are unchanged.
@@ -35,7 +35,7 @@ With the game detected, **Maestro songs…** in the editor opens any of the game
 ## Maestro (VR) quick start
 
 1. **Mod Manager:** install songs (from the index or a ZIP). ffmpeg must be on PATH.
-2. **Performers:** in the editor's Game preview, or per song on the **Maestro (VR)** tab, pick who plays: the orchestra, a choir, a soloist, a jazz band or your own mix (orchestra and choir seen in a headset, the other choices not yet).
+2. **Performers:** in the editor's Game preview, or per song on the **Maestro (VR)** tab, pick who plays: the orchestra, a choir, a soloist, a jazz band or your own mix (orchestra, orchestra and choir, and the small choir were seen in a headset, the other choices not yet).
 3. **Maestro (VR):** **Detect Game** → **Rebuild Custom Songs** → **Install to Maestro** (with the game closed) → **Launch Maestro**.
 4. To roll back: **Remove Custom Songs Mod**. For problems: **Repair Installation**, **View Logs**, **Collect Diagnostics**.
 
