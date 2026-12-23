@@ -144,3 +144,15 @@ The same song, map 1.1.0 with circles and long lines beside the notes, pak `6553
 | Long lines beside the notes | **PASS** — they register |
 
 **Not tested yet:** criterion 12 (rollback). Status stays `IN_GAME_PARTIAL`.
+
+### 2026-12-23 — build 27226664, performers
+
+Pak `a3c91fba…`: one song with the orchestra and the choir, one with the small choir only.
+
+| Point | Result |
+|---|---|
+| Orchestra and choir | **PASS** (recorded) — a 3-minute song played on Normal to the score screen; the choir stands in an arc of three rows behind the orchestra |
+| Circles | 15 of 17 visibly hit; for the other two the player looked away |
+| Small choir | **PASS** (player's report, not recorded) — the small choir is on the stage |
+
+Not covered: the whole choir alone, the string group, the soloists, the jazz band, own mixes, and rollback (criterion 12).

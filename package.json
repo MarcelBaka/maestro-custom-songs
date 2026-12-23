@@ -1,6 +1,6 @@
 {
   "name": "maestro-custom-songs",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Beatmap editor and mod manager for Maestro Custom Songs",
   "license": "MIT",
