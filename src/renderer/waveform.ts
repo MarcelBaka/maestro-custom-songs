@@ -202,7 +202,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
   // lane rows (tinted with their gesture colour)
   for (const lane of ROW_ORDER) {
     const y = rowY(lane);
-    g.fillStyle = LANES[lane]!.color + (theme.dark ? "10" : "14");
+    g.fillStyle = s.peaks ? LANES[lane]!.color + (theme.dark ? "10" : "14") : theme.canvas.bg;
     g.fillRect(G, y, w - G, LAYOUT.laneH);
     g.strokeStyle = theme.canvas.rowLine;
     g.beginPath();
@@ -216,14 +216,19 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     g.fillStyle = theme.text;
     g.font = `600 18px ${theme.font}`;
     g.textAlign = "center";
+    const cw = Math.min(430, w - G - 24), ch = 168, cx = G + (w - G) / 2, top = Math.max(8, h / 2 - ch / 2);
+    g.fillStyle = theme.panel;
+    roundRect(g, cx - cw / 2, top, cw, ch, 10);
+    g.fill();
+    g.strokeStyle = theme.accent;
+    g.stroke();
     const lines = ["1  Import a song: click anywhere here (OGG, MP3 or WAV)", "2  Set the tempo: type the BPM or tap along with the beat", "3  Place notes: click the lanes, or let Auto-map start", "4  Watch them in the game preview, then export the ZIP"];
-    const top = Math.max(60, h / 2 - 60);
-    g.fillText("Start by importing a song", G + (w - G) / 2, top);
+    g.fillStyle = theme.text;
+    g.fillText("Start by importing a song", cx, top + 34);
     g.textAlign = "left";
     g.fillStyle = theme.muted;
     g.font = `14px ${theme.font}`;
-    const left = G + (w - G) / 2 - 170;
-    lines.forEach((t, i) => g.fillText(t, left, top + 34 + i * 24));
+    lines.forEach((t, i) => g.fillText(t, cx - cw / 2 + 24, top + 66 + i * 24, cw - 40));
     g.textAlign = "left";
   } else {
     // beat grid: bars strong, beats medium, grid subdivisions faint
@@ -297,7 +302,7 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       if (x2 < G - size || x > w + size) continue;
       const y = rowY(n.lane) + (LAYOUT.laneH - size) / 2;
       // neighbours never cover each other: where there is no room a note gets narrower
-      const wd = compact ? Math.max(3, Math.min(6, (room.get(n) ?? Infinity) * view.pxPerMs - 1)) : Math.max(5, Math.min(size, (room.get(n) ?? Infinity) * view.pxPerMs - 2)), full = wd >= size * 0.6 && !compact;
+      const wd = compact ? Math.max(3, Math.min(6, (room.get(n) ?? Infinity) * view.pxPerMs - 1)) : Math.max(5, Math.min(size, (room.get(n) ?? Infinity) * view.pxPerMs - 2)), full = wd >= Math.min(15, size * 0.6) && !compact;
       const radius = Math.min(theme.canvas.noteRadius, wd / 2);
       const past = n.t + (n.durationMs ?? 0) > s.durationMs;
       const color = past ? theme.bad : LANES[n.lane]!.color;
@@ -319,9 +324,10 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
       g.fill();
       if (full) {
         g.fillStyle = theme.canvas.noteText;
-        g.font = `bold ${Math.round(size * 0.58)}px ${theme.font}`;
+        const px = Math.round(Math.min(size * 0.58, wd * 0.95)); // a narrow note keeps its arrow, only smaller
+        g.font = `bold ${px}px ${theme.font}`;
         g.textAlign = "center";
-        g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + size * 0.2);
+        g.fillText(LANES[n.lane]!.arrow, x, y + size / 2 + px * 0.35);
         if (n.accent) {
           // the count sits on the note, so it is never cut off by the row above
           g.font = `bold 10px ${theme.font}`;

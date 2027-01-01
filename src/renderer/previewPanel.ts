@@ -164,8 +164,9 @@ export class PreviewPanel {
   private status(s: PreviewSource): void {
     const at = barBeat(s.timing, s.positionMs);
     this.set("#pv-diff", s.difficulty);
-    this.set("#pv-bar", at ? `Bar ${at.bar}` : "Before bar 1");
+    this.set("#pv-bar", !s.hasAudio ? "" : at ? `Bar ${at.bar}` : "Before bar 1");
     const pips = $("#pv-pips");
+    if (pips.hidden === s.hasAudio) pips.hidden = !s.hasAudio;
     if (pips.dataset.beat !== String(at?.beat ?? 0)) {
       pips.dataset.beat = String(at?.beat ?? 0);
       [...pips.children].forEach((p, i) => p.classList.toggle("on", i + 1 === at?.beat));

@@ -16,6 +16,14 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
   try {
     editor.render();
     await window.mcs.smokeShot("editor-empty");
+    // the empty project: one line in the header whatever the update corner says, no loop to remove, one thing to do
+    const corner = document.querySelector<HTMLElement>("#update-text")!, said = corner.textContent, head = document.querySelector<HTMLElement>("header")!;
+    corner.textContent = "can't check for updates: a very long message with a path in it ".repeat(6);
+    const row = [...head.children].map((c) => c.getBoundingClientRect()), h1 = head.querySelector("h1")!.getBoundingClientRect();
+    report.checks.headerFits = h1.height < 26 && row.every((b) => b.bottom <= head.getBoundingClientRect().bottom + 1 && b.right <= window.innerWidth + 1) && document.documentElement.scrollWidth <= window.innerWidth;
+    corner.textContent = said;
+    const off = (id: string) => document.querySelector<HTMLButtonElement>(id)!.disabled;
+    report.checks.emptyProject = getComputedStyle(document.querySelector("#btn-loop-clear")!).visibility === "hidden" && off("#btn-play") && off("#btn-loop") && off("#btn-export-top") && !off("#btn-audio") && document.querySelector<HTMLElement>("#checks-badge")!.hidden;
     for (const f of fixtures) {
       try {
         await editor.loadAudio({ path: f.name, name: f.name, bytes: f.bytes });
