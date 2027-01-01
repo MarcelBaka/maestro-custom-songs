@@ -1,22 +1,23 @@
 import type { GameOverview, Result } from "../shared/api";
 import { DEFAULT_ENSEMBLE } from "../core/ensemble";
+import { nextStep, whyNot, type GameAction } from "../core/game-steps";
 import { performerPicker } from "./performers";
-import { $, button, el, toast } from "./ui";
+import { $, el, toast } from "./ui";
 
 const COMPAT_LABEL: Record<string, [string, string]> = {
   NOT_FOUND: ["game not found", "bad"],
   INCOMPATIBLE_BUILD: ["unsupported build (game updated?)", "bad"],
-  COMPATIBLE_STATIC: ["partly verified in VR — songs, audio, gestures, circles and long lines work; removal not tested yet", "warn"],
+  COMPATIBLE_STATIC: ["supported build, partly verified in VR", "ok"],
   IN_GAME_VERIFIED: ["verified in game", "ok"],
 };
 
 const MOD_LABEL: Record<string, [string, string]> = {
   NOT_INSTALLED: ["not installed", "muted"],
   INSTALLED: ["installed", "ok"],
-  INSTALLED_STALE: ["installed for an older game build — rebuild or remove", "bad"],
-  MISSING: ["file missing from the game — use Repair Installation", "bad"],
-  MODIFIED: ["file changed outside the app — it will not be overwritten", "bad"],
-  FOREIGN: ["~mods holds a foreign file with this name — it will not be overwritten", "bad"],
+  INSTALLED_STALE: ["installed for an older game build", "bad"],
+  MISSING: ["file missing from the game", "bad"],
+  MODIFIED: ["file changed outside the app", "bad"],
+  FOREIGN: ["a foreign file has our name", "bad"],
 };
 
 const SONG_LABEL: Record<string, [string, string]> = {
@@ -30,11 +31,22 @@ const SONG_LABEL: Record<string, [string, string]> = {
   IN_GAME_VERIFIED: ["verified in game", "ok"],
 };
 
+/** The button of each action; the "next step" presses the same one, so every question and limit stays the same. */
+const BUTTON: Record<Exclude<GameAction, "mods">, string> = { detect: "#g-detect", rebuild: "#g-rebuild", install: "#g-install", launch: "#g-launch", repair: "#g-repair", restore: "#g-restore", remove: "#g-remove", diag: "#g-diag" };
+const NEXT_LABEL: Record<GameAction, string> = { detect: "Detect Game", rebuild: "Rebuild Custom Songs", install: "Install to Maestro", launch: "Launch Maestro", repair: "Repair Installation", restore: "Restore Previous Version", remove: "Remove Custom Songs Mod", diag: "Collect Diagnostics", mods: "Open Mod Manager" };
+
 export class GameView {
   private data: GameOverview | null = null;
   private busy = false;
+  /** Set by index.ts: shows the Mod Manager. */
+  onMods?: () => void;
 
   init(): void {
+    $("#g-next-btn").onclick = () => {
+      const a = this.data && nextStep(this.data).action;
+      if (a === "mods") this.onMods?.();
+      else if (a) $(BUTTON[a]).click();
+    };
     $("#g-detect").onclick = () => this.run(async () => {
       const r = await window.mcs.gameDetect();
       if (r.ok) toast(r.value.found.length ? `Found Maestro: ${r.value.found[0]!.installDir}` : "Maestro was not found in your Steam libraries — choose the folder manually", r.value.found.length ? "info" : "warn");
@@ -93,45 +105,45 @@ export class GameView {
     }
   }
 
+  /** Switches the buttons, and says under each one that is off what it is waiting for. */
   private setButtons(): void {
     const d = this.data;
-    const st = d?.status;
-    const compatible = st?.compat === "COMPATIBLE_STATIC" || st?.compat === "IN_GAME_VERIFIED";
-    const running = !!st?.running;
-    const ours = st && ["INSTALLED", "INSTALLED_STALE", "MISSING"].includes(st.mod.state);
-    const disable = (id: string, off: boolean) => ($<HTMLButtonElement>(id).disabled = this.busy || off);
-    disable("#g-rebuild", !compatible || !d?.ffmpeg);
-    disable("#g-install", !compatible || running || !d?.ffmpeg);
-    disable("#g-launch", !st || st.compat === "NOT_FOUND" || running);
-    disable("#g-repair", !st || running);
-    disable("#g-restore", !st || running || !(st.backups.some((b) => !b.current)));
-    disable("#g-remove", !ours || running);
-    disable("#g-diag", !st);
+    for (const [a, id] of Object.entries(BUTTON) as Array<[Exclude<GameAction, "mods">, string]>) {
+      const why = d ? whyNot(d, a) : "";
+      const b = $<HTMLButtonElement>(id);
+      b.disabled = this.busy || !!why;
+      b.title = why && `Not now: ${why}`;
+      const note = document.querySelector(`${id}-why`);
+      if (note) note.textContent = why && `${b.textContent}: ${why}.`;
+    }
+    const n = d && nextStep(d), next = $<HTMLButtonElement>("#g-next-btn");
+    if (!n) return;
+    $("#g-next").dataset.tone = n.tone;
+    $("#g-next-title").textContent = n.title;
+    $("#g-next-text").textContent = n.text;
+    next.hidden = !n.action;
+    next.textContent = n.action ? NEXT_LABEL[n.action] : "";
+    next.disabled = this.busy;
   }
 
   private render(): void {
     const d = this.data!;
     const st = d.status;
-    $("#g-root").textContent = d.gameRoot || "not set";
-    const [cl, cc] = COMPAT_LABEL[st?.compat ?? "NOT_FOUND"]!;
-    $("#g-compat").replaceChildren(el("span", { class: `badge ${cc}` }, cl));
-    $("#g-build").textContent = st?.fingerprint ? `Steam build ${st.fingerprint.steamBuildId ?? "?"} · ${st.fingerprint.engineMarker ?? ""} · exe ${st.fingerprint.exeSha256.slice(0, 12)}…` : "";
-    $("#g-running").textContent = st?.running ? "Maestro is running — close the game before making changes" : "";
-    $("#g-ffmpeg").textContent = d.ffmpeg ? "" : "ffmpeg is not on PATH — audio cannot be converted (install ffmpeg).";
-    const [ml, mc] = MOD_LABEL[st?.mod.state ?? "NOT_INSTALLED"]!;
-    $("#g-mod").replaceChildren(el("span", { class: `badge ${mc}` }, ml), st?.mod.sha256 ? el("span", { class: "muted mono" }, ` ${st.mod.sha256.slice(0, 16)}…`) : "");
-    const stale = d.lastBuild?.ok && st?.mod.state === "INSTALLED" && st.mod.sha256 !== d.lastBuild.pakSha256;
-    $("#g-notice").textContent = d.building
-      ? "Building the pak…"
-      : d.buildPending
-        ? "Songs changed since the last pak — use Rebuild Custom Songs."
-        : stale
-          ? "The built pak differs from the installed one — use Install to Maestro, then restart the game."
-          : d.lastBuild && !d.lastBuild.ok
-            ? `The last build failed: ${d.lastBuild.error ?? ""}`
-            : "";
+    $("#g-root").textContent = d.gameRoot || "no folder set";
+    $("#g-root").title = d.gameRoot;
+    const badge = ([text, tone]: [string, string]) => el("span", { class: `badge ${tone}` }, text);
+    $("#g-compat").replaceChildren(badge(COMPAT_LABEL[st?.compat ?? "NOT_FOUND"]!));
+    $("#g-build").textContent = st?.fingerprint ? `Steam build ${st.fingerprint.steamBuildId ?? "?"} · ${st.fingerprint.engineMarker ?? ""}` : "";
+    $("#g-build").title = st?.fingerprint ? `exe SHA-256 ${st.fingerprint.exeSha256}` : "";
+    $("#g-running").textContent = st?.running ? "Maestro is running: close it before making changes" : "";
+    $("#g-ffmpeg").textContent = d.ffmpeg ? "" : "ffmpeg is not on PATH: audio cannot be converted.";
+    const b = d.lastBuild, inGame = !!b?.ok && st?.mod.state === "INSTALLED" && st.mod.sha256 === b.pakSha256;
+    $("#g-pak").replaceChildren(badge(d.building ? ["building…", "warn"] : d.buildPending ? ["songs changed since the last build", "warn"] : !b ? ["not built yet", "muted"] : !b.ok ? ["the last build failed", "bad"] : ["built and up to date", "ok"]));
+    $("#g-notice").textContent = b && !b.ok && !d.buildPending ? b.error ?? "" : b?.ok && !d.buildPending && !inGame ? "This build is not in the game yet." : "";
+    $("#g-mod").replaceChildren(badge(MOD_LABEL[st?.mod.state ?? "NOT_INSTALLED"]!));
+    $("#g-mod").title = st?.mod.sha256 ? `SHA-256 ${st.mod.sha256}` : "";
     $("#g-conflicts").replaceChildren(...(st?.conflicts ?? []).map((c) => el("li", { class: c.kind === "unreadable" ? "warn" : "bad" }, `${c.pak}: ${c.detail}`)));
-    $<HTMLInputElement>("#g-auto").checked = d.autoRebuild;
+        $<HTMLInputElement>("#g-auto").checked = d.autoRebuild;
     $<HTMLSelectElement>("#g-orchestra").value = d.orchestraMode;
     $("#g-songs").replaceChildren(
       ...d.songs.map((s) => {
@@ -140,7 +152,9 @@ export class GameView {
         cb.disabled = !s.valid || !s.hasAudio;
         cb.onchange = () => this.run(() => window.mcs.gameSetSongEnabled(s.id, cb.checked));
         const [sl, sc] = SONG_LABEL[s.state]!;
-        return el("tr", {}, el("td", {}, cb), el("td", {}, s.title), el("td", { class: "mono" }, s.id), el("td", {}, s.version), el("td", {}, performerPicker(d.ensembles[s.id] ?? DEFAULT_ENSEMBLE, (e) => void this.run(() => window.mcs.gameSetEnsemble(s.id, e)))), el("td", {}, el("span", { class: `badge ${sc}`, title: s.reason ?? "" }, sl)), el("td", { class: "muted" }, s.reason ?? ""));
+        cb.setAttribute("aria-label", `${s.title} in the pak`);
+        if (cb.disabled) cb.title = s.valid ? "The song has no audio yet" : "The song package is damaged";
+        return el("tr", {}, el("td", {}, cb), el("td", { class: "song" }, el("b", {}, s.title), el("span", { class: "muted small mono" }, s.id)), el("td", { class: "num" }, s.version), el("td", {}, performerPicker(d.ensembles[s.id] ?? DEFAULT_ENSEMBLE, (e) => void this.run(() => window.mcs.gameSetEnsemble(s.id, e)))), el("td", {}, el("span", { class: `badge ${sc}` }, sl), ...(s.reason ? [el("div", { class: "muted small" }, s.reason)] : [])));
       }),
     );
     $("#g-songs-empty").hidden = d.songs.length > 0;

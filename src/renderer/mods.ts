@@ -1,15 +1,29 @@
-import { searchIndex } from "../core/manager/search";
+import { matchesSong } from "../core/manager/search";
 import type { IndexResult, InstalledSong } from "../core/manager/modManager";
 import { planUpdate } from "../core/manager/plan";
+import type { IndexSong } from "../core/types";
 import type { Result } from "../shared/api";
 import { $, button, el, toast } from "./ui";
 
 const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
+type Filter = "all" | "installed" | "updates" | "available";
+
+/** One song, whether it is installed, in the index, or both. */
+interface Row {
+  id: string;
+  title: string;
+  artist: string;
+  mapper: string;
+  installed?: InstalledSong;
+  entry?: IndexSong;
+}
+
 export class ModsView {
   private index: IndexResult | null = null;
   private installed: InstalledSong[] = [];
   private busy = false;
+  private filter: Filter = "all";
   /** Songs whose update was refused with E_AUDIO_REQUIRED (in case the index changed since the plan). */
   private readonly audioRequired = new Set<string>();
   /** Set by index.ts: opens an installed song in the beatmap editor. */
@@ -25,7 +39,15 @@ export class ModsView {
       $("#mods-progress-text").textContent = `${mb(received)} of ${mb(total)}`;
     });
     $("#btn-install-zip").onclick = () => this.run(() => window.mcs.modsInstallZip(), "Installed from ZIP");
-    $("#mods-search").oninput = () => this.renderIndex();
+    $("#mods-search").oninput = () => this.render();
+    for (const b of document.querySelectorAll<HTMLButtonElement>("#mods-filter button")) {
+      b.onclick = () => {
+        this.filter = b.dataset.filter as Filter;
+        document.querySelectorAll("#mods-filter button").forEach((x) => x.classList.toggle("active", x === b));
+        this.render();
+      };
+    }
+    $("#mods-error-close").onclick = () => this.showError("");
     $("#btn-songs-root").onclick = async () => {
       const r = await window.mcs.chooseSongsRoot();
       if (r.ok && r.value) {
@@ -52,7 +74,7 @@ export class ModsView {
     $<HTMLInputElement>("#index-url").value = s.indexUrl;
     await this.loadInstalled();
     if (s.indexUrl) await this.loadIndex(false);
-    else $("#index-status").textContent = "Set the index.json address (GitHub repository) to browse songs.";
+    else $("#index-status").textContent = "No song index is set: you see your installed songs only. Add an index address under “Folder and song index” to browse more.";
   }
 
   private async loadIndex(force: boolean): Promise<void> {
@@ -64,16 +86,15 @@ export class ModsView {
     }
     this.index = r.value;
     const src = { network: "from the network", cache: "from cache", "cache-revalidated": "from cache (ETag checked)", "cache-offline": "from cache — offline" }[r.value.source];
-    $("#index-status").textContent = `${r.value.index.songs.length} songs · ${src} · ${new Date(r.value.fetchedAt).toLocaleString()}`;
-    this.renderIndex();
+    $("#index-status").textContent = `Index: ${r.value.index.songs.length} songs · ${src} · ${new Date(r.value.fetchedAt).toLocaleString()}`;
+    this.render();
   }
 
   private async loadInstalled(): Promise<void> {
     const r = await window.mcs.modsInstalled();
     if (!r.ok) return toast(r.error, "error");
     this.installed = r.value;
-    this.renderInstalled();
-    this.renderIndex();
+    this.render();
   }
 
   /** A song ZIP dropped on the Mods tab: installed like "Install from ZIP…". */
@@ -107,10 +128,12 @@ export class ModsView {
     }
   }
 
-  private async run<T>(fn: () => Promise<Result<T>>, okMsg: string): Promise<void> {
+  private async run<T>(fn: () => Promise<Result<T>>, okMsg: string, failMsg = "The package was not installed"): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    this.showError("");
     document.body.classList.add("busy");
+    this.render(); // the buttons wait as well
     try {
       const r = await this.withProgress(fn);
       if (!r.ok) {
@@ -119,7 +142,7 @@ export class ModsView {
           if (typeof id === "string") this.audioRequired.add(id);
           toast("The new version needs a different audio file. Use “Choose Audio for Update” — the installed version was not changed.", "warn");
         } else if (r.code === "E_CANCELLED") toast("Cancelled — nothing was changed", "warn");
-        else if (r.error !== "Cancelled") toast(`${r.error}${r.issues?.length ? ` (${r.issues.map((i) => i.code).join(", ")})` : ""}`, "error");
+        else if (r.error !== "Cancelled") this.showError(failMsg, r.issues?.length ? r.issues.map((i) => `${i.path}: ${i.message}`) : [r.error]);
       } else if (r.value !== null) {
         toast(okMsg);
         void window.mcs.gameSongsChanged(); // the game pak must be rebuilt
@@ -131,49 +154,71 @@ export class ModsView {
     }
   }
 
-  private renderIndex(): void {
-    const body = $("#index-rows");
-    if (!this.index) return body.replaceChildren();
-    const songs = searchIndex(this.index.index, $<HTMLInputElement>("#mods-search").value);
-    body.replaceChildren(
-      ...songs.map((s) => {
-        const inst = this.installed.find((i) => i.id === s.id);
-        const actions = el("td", { class: "actions" });
-        const plan = planUpdate(s, inst);
-        if (!inst) {
-          actions.append(button("Install", () => this.run(() => window.mcs.modsInstall(s.id, "full"), `Installed ${s.title}`)));
-          if (s.packages.some((p) => p.variant === "noaudio"))
-            actions.append(button("Without Audio", () => this.run(() => window.mcs.modsInstall(s.id, "noaudio"), `Installed ${s.title} (without audio)`), "secondary"));
-        } else if (inst.ownership !== "managed") {
-          actions.append(el("span", { class: "muted", title: inst.ownershipReason ?? "" }, "added manually — not changed"));
-        } else if (plan && (plan.audioRequired || this.audioRequired.has(s.id))) {
-          actions.append(button("Choose Audio for Update", () => this.run(() => window.mcs.modsUpdate(s.id, true), `Updated ${s.title} to ${plan.version}`)));
-        } else if (plan) {
-          actions.append(button(`Update to ${plan.version}`, () => this.run(() => window.mcs.modsUpdate(s.id, false), `Updated ${s.title}`)));
-        } else actions.append(el("span", { class: "muted" }, "installed"));
-        return el("tr", {}, el("td", {}, s.title), el("td", {}, s.artist), el("td", {}, s.mapper), el("td", {}, s.version), actions);
-      }),
-    );
+  /** Stays until the next operation or until it is dismissed: an import error needs time to read. */
+  private showError(title: string, details: string[] = []): void {
+    $("#mods-error").hidden = !title;
+    $("#mods-error-title").textContent = title;
+    $("#mods-error-list").replaceChildren(...details.slice(0, 8).map((d) => el("li", {}, d)), ...(details.length > 8 ? [el("li", {}, `and ${details.length - 8} more`)] : []));
   }
 
-  private renderInstalled(): void {
-    $("#installed-rows").replaceChildren(
-      ...this.installed.map((s) => {
-        const actions = el("td", { class: "actions" });
-        // Opening only reads the folder, so manually added songs can be opened too.
-        if (s.valid && this.onEdit) actions.append(button("Edit", () => this.onEdit!(s.id), "secondary"));
-        let status: HTMLElement;
-        if (s.ownership !== "managed") {
-          // Added by hand (or with an untrustworthy receipt): shown, never modified.
-          status = el("span", { class: "muted", title: s.ownershipReason ?? "" }, "Added manually");
-        } else {
-          if (s.valid && !s.hasAudio) actions.append(button("Add Audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Added audio to ${s.title}`)));
-          actions.append(button("Remove", () => this.run(() => window.mcs.modsRemove(s.id), `Removed ${s.title}`), "danger"));
-          status = !s.valid ? el("span", { class: "bad", title: s.problems.join("\n") }, "invalid") : s.hasAudio ? el("span", { class: "ok" }, "ready") : el("span", { class: "warn" }, "Needs audio");
-        }
-        return el("tr", {}, el("td", {}, s.title), el("td", {}, s.id), el("td", {}, s.version), el("td", {}, status), actions);
-      }),
-    );
-    $("#installed-empty").hidden = this.installed.length > 0;
+  private rows(): Row[] {
+    const out = new Map<string, Row>();
+    for (const s of this.installed) out.set(s.id, { id: s.id, title: s.title, artist: s.artist, mapper: s.mapper, installed: s });
+    for (const e of this.index?.index.songs ?? []) out.set(e.id, { title: e.title, artist: e.artist, mapper: e.mapper, ...out.get(e.id), id: e.id, entry: e });
+    return [...out.values()].sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  private render(): void {
+    const q = $<HTMLInputElement>("#mods-search").value, all = this.rows();
+    const update = (r: Row) => !!r.installed && !!planUpdate(r.entry, r.installed);
+    const inFilter = (r: Row) => (this.filter === "installed" ? !!r.installed : this.filter === "updates" ? update(r) : this.filter === "available" ? !r.installed : true);
+    const shown = all.filter((r) => inFilter(r) && matchesSong({ ...r, tags: r.entry?.tags }, q));
+    $("#song-rows").replaceChildren(...shown.map((r) => this.row(r)));
+    const empty = !shown.length;
+    $("#songs-empty").hidden = !empty;
+    if (!empty) return;
+    const [title, text] = q ? ["No song matches the search", "Try fewer words, or show all songs."]
+      : this.filter === "updates" ? ["Everything is up to date", ""]
+      : this.filter === "available" ? ["Nothing more to install", this.index ? "You have every song of the index." : "Set an index address below to browse songs."]
+      : ["No songs yet", "Install a song package with “Install from ZIP…”, or export one from the editor."];
+    $("#songs-empty-title").textContent = title!;
+    $("#songs-empty-text").textContent = text!;
+  }
+
+  private row(r: Row): HTMLElement {
+    const s = r.installed, e = r.entry, plan = s && planUpdate(e, s), actions = el("td", { class: "actions" });
+    const act = (label: string, fn: () => void, cls = "") => {
+      const b = button(label, fn, cls);
+      b.disabled = this.busy;
+      actions.append(b);
+    };
+    const why = s?.ownershipReason ?? "This folder was not installed by the app";
+    let status: [string, string, string];
+    if (!s) status = ["not installed", "muted", ""];
+    else if (!s.valid) status = ["damaged", "bad", s.problems.join("\n")];
+    else if (!s.hasAudio) status = ["needs audio", "warn", "This package came without audio: point the app at the song file"];
+    else if (plan) status = [`update to ${plan.version}`, "warn", ""];
+    else if (s.ownership !== "managed") status = ["added by hand", "muted", `${why}: it can be opened and played, but the app does not change it`];
+    else status = ["ready", "ok", ""];
+    if (!s && e) {
+      act("Install", () => this.run(() => window.mcs.modsInstall(e.id, "full"), `Installed ${e.title}`), "primary");
+      if (e.packages.some((p) => p.variant === "noaudio")) act("Without Audio", () => this.run(() => window.mcs.modsInstall(e.id, "noaudio"), `Installed ${e.title} (without audio)`));
+    }
+    if (s) {
+      if (plan && (plan.audioRequired || this.audioRequired.has(s.id))) act("Choose Audio for Update", () => this.run(() => window.mcs.modsUpdate(s.id, true), `Updated ${s.title} to ${plan.version}`, "The song was not updated"), "primary");
+      else if (plan) act(`Update to ${plan.version}`, () => this.run(() => window.mcs.modsUpdate(s.id, false), `Updated ${s.title}`, "The song was not updated"), "primary");
+      if (s.ownership === "managed" && s.valid && !s.hasAudio) act("Add Audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Added audio to ${s.title}`, "The audio was not added"), "primary");
+      // Opening only reads the folder, so manually added songs can be opened too.
+      if (s.valid && this.onEdit) act("Open in editor", () => this.onEdit!(s.id));
+      if (s.ownership === "managed") act("Remove", () => this.run(() => window.mcs.modsRemove(s.id), `Removed ${s.title}`, "The song was not removed"), "danger");
+    }
+    const levels = el("div", { class: "levels" }, ...(s?.difficulties ?? []).map((d) => el("span", { title: `Level ${d.level}` }, `${d.name} ${d.level}`)));
+    return el("tr", { "data-song": r.id },
+      el("td", { class: "song" }, el("b", {}, r.title), el("span", { class: "muted small" }, [r.artist, r.mapper && `map: ${r.mapper}`].filter(Boolean).join(" · "))),
+      el("td", {}, s?.difficulties.length ? levels : el("span", { class: "muted", title: "The index does not list them; you see them after installing" }, "—")),
+      el("td", { class: "num" }, s?.version ?? "—"),
+      el("td", { class: "num" }, e?.version ?? "—"),
+      el("td", {}, el("span", { class: `badge ${status[1]}`, title: status[2] }, status[0])),
+      actions);
   }
 }

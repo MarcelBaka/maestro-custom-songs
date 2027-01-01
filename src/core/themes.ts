@@ -73,7 +73,7 @@ export const THEMES: Record<ThemeId, Theme> = {
   daylight: {
     id: "daylight", name: "C · Daylight", description: "Light and clean, blue accent", dark: false,
     bg: "#f5f7fb", panel: "#ffffff", line: "#dde2ea", text: "#1c2230", muted: "#667085", accent: "#3b5bdb", onAccent: "#ffffff",
-    ok: "#0b8a5f", warn: "#b7700a", bad: "#d92d20", button: "#ffffff", buttonLine: "#cfd5df", input: "#ffffff",
+    ok: "#08764f", warn: "#94580a", bad: "#c9281b", button: "#ffffff", buttonLine: "#cfd5df", input: "#ffffff",
     font: SANS, headFont: SANS, radius: 8, lanes: ["#e03131", "#e8890c", "#0ca678", "#1c7ed6", "#9c36b5", "#d9480f"],
     canvas: { bg: "#ffffff", gutter: "#f2f4f8", rowLine: "#e6e9ef", bar: "#a9b1c0", beat: "#d3d8e1", sub: "#eceff4", wave: "#3b5bdb", noteText: "#ffffff", strong: "#1c2230", noteRadius: 8, previewTop: "#eef2fa", previewBottom: "#dfe5f1" },
   },
@@ -86,8 +86,8 @@ export const THEMES: Record<ThemeId, Theme> = {
   },
   sheet: {
     id: "sheet", name: "E · Sheet Music", description: "Cream paper, ink black and oxblood red", dark: false,
-    bg: "#f6f1e7", panel: "#fffdf8", line: "#ddd2be", text: "#1e1a16", muted: "#7a6f60", accent: "#9e2b25", onAccent: "#fffdf8",
-    ok: "#2f6b3a", warn: "#a86b12", bad: "#b3261e", button: "#fffdf8", buttonLine: "#d3c6ae", input: "#fffdf8",
+    bg: "#f6f1e7", panel: "#fffdf8", line: "#ddd2be", text: "#1e1a16", muted: "#6d6253", accent: "#9e2b25", onAccent: "#fffdf8",
+    ok: "#2f6b3a", warn: "#8a560c", bad: "#b3261e", button: "#fffdf8", buttonLine: "#d3c6ae", input: "#fffdf8",
     font: SANS, headFont: SERIF, radius: 3, lanes: ["#9e2b25", "#b07a1f", "#3f7a4a", "#3b5b8c", "#6b4c8a", "#8a5a2b"],
     canvas: { bg: "#fffdf8", gutter: "#f1eadb", rowLine: "#e6dcc8", bar: "#6e6457", beat: "#cfc3ad", sub: "#ece4d4", wave: "#3a332c", noteText: "#fffdf8", strong: "#9e2b25", noteRadius: 3, previewTop: "#fbf7ee", previewBottom: "#efe6d4" },
   },
@@ -100,8 +100,8 @@ export const THEMES: Record<ThemeId, Theme> = {
   },
   pastel: {
     id: "pastel", name: "G · Pastel", description: "Soft lavender, round white cards and round notes", dark: false,
-    bg: "#f5f3ff", panel: "#ffffff", line: "#e6e1f5", text: "#2a2540", muted: "#7c7598", accent: "#7c5cfa", onAccent: "#ffffff",
-    ok: "#1f9d6b", warn: "#c27c0e", bad: "#d9465b", button: "#ffffff", buttonLine: "#ddd6f3", input: "#ffffff",
+    bg: "#f5f3ff", panel: "#ffffff", line: "#e6e1f5", text: "#2a2540", muted: "#676086", accent: "#6f4ef2", onAccent: "#ffffff",
+    ok: "#14784f", warn: "#94590a", bad: "#c2304a", button: "#ffffff", buttonLine: "#ddd6f3", input: "#ffffff",
     font: SANS, headFont: SANS, radius: 14, lanes: ["#f06a8e", "#d98a1e", "#23a37e", "#5b9bfa", "#a66cf0", "#e0743a"],
     canvas: { bg: "#ffffff", gutter: "#faf9ff", rowLine: "#efebfa", bar: "#c3b8ec", beat: "#e4def7", sub: "#f3f0fc", wave: "#b9a8ff", noteText: "#ffffff", strong: "#7c5cfa", noteRadius: 17, previewTop: "#f7f5ff", previewBottom: "#e9e4fb" },
   },

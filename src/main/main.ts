@@ -511,6 +511,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280,
     height: 820,
+    minWidth: 960, // below this the editor's bars would take more room than the timeline
+    minHeight: 600,
     show: !SMOKE,
     title: "Maestro Custom Songs",
     icon: join(__dirname, "icon.png"),

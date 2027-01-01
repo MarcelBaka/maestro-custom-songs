@@ -23,36 +23,58 @@
 
   <main>
     <section id="tab-editor" class="tab active">
-      <ol id="steps">
-        <li><b>1</b> Import a song</li>
-        <li><b>2</b> Set the tempo (BPM)</li>
-        <li><b>3</b> Click notes onto the lanes</li>
-        <li><b>4</b> Export the ZIP</li>
-      </ol>
-
-      <div class="toolbar">
-        <button id="btn-audio" class="primary">♫ Import Audio…</button>
-        <span id="audio-name" class="muted">no song loaded</span>
+      <div class="bar project-bar">
+        <div class="song-id"><b id="pb-title"></b> <span id="pb-artist" class="muted"></span> <span id="pb-dirty" class="warn" title="Unsaved changes" hidden>● unsaved</span></div>
+        <div id="diff-tabs" class="segmented" role="group" aria-label="Difficulty"></div>
         <span class="spacer"></span>
-        <button id="btn-new" class="secondary">New</button>
-        <button id="btn-open" class="secondary">Open…</button>
-        <button id="btn-game-songs" class="secondary" title="Open one of Maestro's own songs to see how it is charted (study copy: it cannot be exported)">Maestro songs…</button>
-        <button id="btn-save" class="secondary" title="Ctrl+S">Save</button>
-        <button id="btn-saveas" class="secondary">Save As…</button>
+        <div class="group">
+          <button id="btn-undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button id="btn-redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+        </div>
+        <button id="btn-audio">♫ Import Audio…</button>
+        <details class="menu" id="file-menu">
+          <summary class="btn">File ▾</summary>
+          <div class="popover menu-items">
+            <button id="btn-new">New project</button>
+            <button id="btn-open">Open project or ZIP…</button>
+            <button id="btn-game-songs" title="Open one of Maestro's own songs to see how it is charted (study copy: it cannot be exported)">Maestro songs…</button>
+            <button id="btn-saveas">Save As…</button>
+          </div>
+        </details>
+        <button id="btn-save" title="Ctrl+S">Save</button>
+        <button id="btn-export-top" class="primary" title="Export a ZIP with audio; if something blocks it, the Checks panel opens">Export ZIP…</button>
       </div>
 
-      <div class="toolbar">
-        <button id="btn-play" class="primary" title="Space">▶ Play</button>
-        <button id="btn-stop" title="Back to the start">■ Stop</button>
-        <span id="position" class="mono">0:00.00</span>
+      <div class="bar transport" role="toolbar" aria-label="Playback and grid">
+        <div class="group">
+          <button id="btn-play" class="primary" title="Space">▶ Play</button>
+          <button id="btn-stop" class="icon" title="Stop: back to the start" aria-label="Stop">■</button>
+        </div>
+        <span class="clock" title="Position and length of the song"><span id="position" class="num">0:00.00</span><span id="duration" class="num muted">/ 0:00.00</span></span>
+        <div class="group loop" role="group" aria-label="Loop">
+          <button id="btn-loop-a" class="icon" title="Loop start here (key [ )" aria-label="Set loop start A">A</button>
+          <button id="btn-loop-b" class="icon" title="Loop end here (key ] )" aria-label="Set loop end B">B</button>
+          <button id="btn-loop" title="Loop on or off (L)" aria-pressed="false">⟲ Loop</button>
+          <span id="loop-range" class="num muted"></span>
+          <button id="btn-loop-clear" class="icon quiet" title="Remove the loop markers" aria-label="Remove the loop markers">✕</button>
+        </div>
         <span class="sep"></span>
-        <label title="Beats per minute of the song">Tempo <input id="bpm" type="number" min="20" max="400" step="0.01" /> BPM</label>
-        <button id="btn-tap" class="secondary" title="Tap along with the beat to set the tempo (T); while the song plays it also sets the grid offset">Tap</button>
-        <label title="Notes snap to this grid">Grid <select id="snap"></select> beat</label>
-        <label><input type="checkbox" id="chk-metronome" /> Metronome</label>
-        <details class="more automap" id="automap">
-          <summary title="Place notes automatically where new sounds start">Auto-map…</summary>
-          <div class="automap-panel">
+        <div class="group">
+          <label title="Beats per minute of the song">Tempo <input id="bpm" class="num" type="number" min="20" max="400" step="0.01" /></label>
+          <button id="btn-tap" title="Tap along with the beat to set the tempo (T); while the song plays it also sets the offset">Tap</button>
+          <label title="When the first beat of the grid sounds, in milliseconds">Offset <input id="offset" class="num" type="number" min="-10000" max="10000" step="1" /></label>
+          <label title="Notes snap to this part of a beat">Grid <select id="snap"></select></label>
+        </div>
+        <div class="group" role="group" aria-label="Zoom">
+          <button id="btn-zoom-out" class="icon" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out">−</button>
+          <button id="btn-zoom-in" class="icon" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
+          <button id="btn-zoom-fit" class="icon" title="Show the whole song, or the loop when it is on" aria-label="Zoom to fit">⤢</button>
+        </div>
+        <span class="spacer"></span>
+        <label class="toggle" title="Metronome (M)"><input type="checkbox" id="chk-metronome" /> Metronome</label>
+        <details class="menu automap" id="automap">
+          <summary class="btn" title="Place notes automatically where new sounds start">Auto-map…</summary>
+          <div class="popover automap-panel">
             <label>Density <select id="automap-density"><option value="easy">Easy — about 1 note/s</option><option value="normal" selected>Normal — about 2 notes/s</option><option value="hard">Hard — about 3.5 notes/s</option></select></label>
             <label>Fill <select id="automap-target"><option value="current" selected>The current difficulty</option><option value="all">Easy, Normal and Hard at once</option></select></label>
             <label><input type="checkbox" id="automap-tempo" checked /> Detect the tempo first</label>
@@ -61,112 +83,186 @@
             <span class="muted">Replaces the notes it fills · Ctrl+Z undoes it</span>
           </div>
         </details>
-        <button id="btn-preview" class="secondary" title="Play the map like in the game and conduct with the arrow keys (P)">🎮 Game preview</button>
-        <span class="sep"></span>
-        <button id="btn-undo" title="Ctrl+Z">↶ Undo</button>
-        <button id="btn-redo" title="Ctrl+Y">↷ Redo</button>
-        <details class="more sound" id="sound">
-          <summary title="Volume and equaliser for listening in the editor">🔊 Sound</summary>
-          <div class="sound-panel">
+        <details class="menu sound" id="sound">
+          <summary class="btn" title="Volume and equaliser for listening in the editor">Sound</summary>
+          <div class="popover sound-panel">
             <label>Music <input id="snd-music" type="range" min="0" max="1" step="0.05" /> <output id="snd-music-v"></output></label>
             <label>Bass <input id="snd-bass" type="range" min="-12" max="12" step="1" /> <output id="snd-bass-v"></output></label>
             <label>Mid <input id="snd-mid" type="range" min="-12" max="12" step="1" /> <output id="snd-mid-v"></output></label>
             <label>Treble <input id="snd-treble" type="range" min="-12" max="12" step="1" /> <output id="snd-treble-v"></output></label>
             <label>Clicks <input id="snd-clicks" type="range" min="0" max="1" step="0.05" /> <output id="snd-clicks-v"></output></label>
-            <button id="snd-reset" class="secondary">Reset</button>
+            <label class="check"><input type="checkbox" id="chk-hitsound" checked /> Click sound on notes</label>
+            <button id="snd-reset">Reset</button>
             <span class="muted">Only what you hear in the editor — the exported song is unchanged</span>
           </div>
         </details>
-        <details class="more">
-          <summary>More</summary>
-          <label title="Shift the beat grid if the first beat is not at 0 ms">Grid offset <input id="offset" type="number" min="-10000" max="10000" step="1" /> ms</label>
-          <label><input type="checkbox" id="chk-hitsound" checked /> Click sound on notes</label>
-        </details>
       </div>
 
-      <canvas id="timeline"></canvas>
-      <div id="stage-bar" class="selection-bar stage-bar" hidden>
-        <label>View <select id="preview-view"><option value="stage">On the stage</option><option value="lanes">Falling notes</option></select></label>
-        <label>Performers</label><span id="stage-performers"></span>
-        <span class="muted">Saved for this song and used the next time the game file is built</span>
-      </div>
-      <div id="selection-bar" class="selection-bar" hidden>
-        <span id="selection-count"></span>
-        <button id="sel-accent2" class="secondary" title="Both hands — Maestro's yellow notes (key 2)">✋✋ ×2</button>
-        <button id="sel-accent3" class="secondary" title="Both hands, counted three times (key 3)">×3</button>
-        <button id="sel-normal" class="secondary" title="Ordinary gesture (key N)">Normal</button>
-        <button id="sel-mirror" class="secondary" title="Up ↔ Down, Left ↔ Right, ↙ ↔ ↘">⇅ Mirror</button>
-        <button id="sel-copy" class="secondary" title="Ctrl+C">Copy</button>
-        <button id="sel-delete" class="secondary" title="Delete">Delete</button>
-        <button id="sel-clear" class="secondary" title="Esc">Clear selection</button>
-        <span class="muted">Drag a selected note to move them all</span>
-      </div>
-      <div class="legend">
-        <span id="note-count" class="count"></span>
-        <span id="maestro-warnings" class="maestro-warnings"></span>
-        <span><kbd>Click</kbd> add or remove a note</span>
-        <span><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>Z</kbd><kbd>X</kbd> add a note at the playhead (tap along while it plays)</span>
-        <span>selected: <kbd>2</kbd><kbd>3</kbd> both hands · <kbd>N</kbd> normal</span>
-        <span><kbd>H</kbd> long yellow · <kbd>B</kbd> long blue · <kbd>C</kbd> circle (cue)</span>
-        <span><kbd>Space</kbd> play / pause</span>
-        <span><kbd>Click</kbd> the waveform to jump there</span>
-        <span><kbd>Wheel</kbd> scroll · <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zoom</span>
-        <span><kbd>Shift</kbd>+drag select · <kbd>Ctrl</kbd>+<kbd>A</kbd> all · <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy/paste at the playhead · <kbd>Del</kbd> delete</span>
-        <span class="muted"><kbd>Alt</kbd>+click: long (hold) note — not playable in Maestro</span>
-      </div>
+      <div class="workspace" id="workspace">
+        <div class="timeline-col">
+          <canvas id="overview" title="The whole song: density, warnings and the part on screen. Click or drag to move the timeline."></canvas>
+          <div class="canvas-box"><canvas id="timeline"></canvas></div>
+          <div class="bar context-bar">
+            <div id="selection-bar" class="inspector" hidden>
+              <span id="selection-count" class="what"></span>
+              <div class="group" id="sel-notes">
+                <button id="sel-normal" title="Ordinary gesture (key N)">Normal</button>
+                <button id="sel-accent2" class="icon" title="Both hands — Maestro's yellow notes (key 2)" aria-label="Both hands, two times">×2</button>
+                <button id="sel-accent3" class="icon" title="Both hands, counted three times (key 3)" aria-label="Both hands, three times">×3</button>
+                <button id="sel-mirror" title="Up ↔ Down, Left ↔ Right, ↙ ↔ ↘">Mirror</button>
+                <button id="sel-copy" title="Ctrl+C">Copy</button>
+              </div>
+              <div class="group" id="sel-line">
+                <select id="sel-line-kind" aria-label="Kind of line"></select>
+                <select id="sel-line-side" aria-label="Side of the line"></select>
+                <label><input id="sel-line-beats" class="num" type="number" min="0" max="64" step="0.25" /> beats</label>
+              </div>
+              <div class="group" id="sel-circle"><label>on <select id="sel-circle-who" aria-label="Musicians of the circle"></select></label></div>
+              <div class="group" id="sel-side"><select id="sel-side-to" aria-label="Side of the orchestra"></select></div>
+              <div class="group">
+                <button id="sel-earlier" class="icon" title="One grid step earlier (key ,)" aria-label="Earlier">◀</button>
+                <button id="sel-later" class="icon" title="One grid step later (key .)" aria-label="Later">▶</button>
+              </div>
+              <div class="group">
+                <button id="sel-goto" title="Move the playback to the selection (J)">Go to</button>
+                <button id="sel-loop" title="Loop around the selection (Shift+L)">Loop it</button>
+                <button id="sel-delete" class="danger" title="Delete">Delete</button>
+              </div>
+              <button id="sel-clear" class="icon quiet" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>
+            </div>
+            <div id="context-hint" class="muted"><kbd>Click</kbd> adds or removes a note · drag moves it · <kbd>Shift</kbd>+drag or <kbd>Ctrl</kbd>+click selects · <kbd>[</kbd> <kbd>]</kbd> loop</div>
+            <span class="spacer"></span>
+            <button id="btn-keys" class="quiet" title="All shortcuts (?)">Shortcuts</button>
+          </div>
+        </div>
+        <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" tabindex="0" title="Drag to resize · double-click for the usual width"></div>
+        <aside id="dock" aria-label="Side panel">
+          <section id="panel-preview" class="panel">
+            <div class="bar pv-status">
+              <b id="pv-diff"></b><span id="pv-bar" class="num"></span><span id="pv-pips" class="pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="pv-next" class="num muted"></span><span class="spacer"></span><span id="pv-score" class="num" hidden></span>
+              <button id="btn-focus" title="Large preview, with the timeline as a strip below (F)" aria-pressed="false">⤢ Focus</button>
+            </div>
+            <div class="canvas-box"><canvas id="preview" aria-label="Game preview"></canvas><p id="pv-message" class="pv-message" hidden></p></div>
+            <div class="pv-controls">
+              <label>View <select id="preview-view"><option value="stage">On the stage</option><option value="lanes">Falling notes</option></select></label>
+              <label title="How far ahead gestures are visible">Ahead <input id="preview-lead" type="range" min="800" max="4000" step="100" /> <output id="preview-lead-v" class="num"></output></label>
+              <div class="layers" role="group" aria-label="Show in the preview">
+                <label class="toggle"><input type="checkbox" id="layer-lines" /> Long lines</label>
+                <label class="toggle"><input type="checkbox" id="layer-circles" /> Circles</label>
+                <label class="toggle"><input type="checkbox" id="layer-beats" /> Beats</label>
+                <label class="toggle"><input type="checkbox" id="layer-performers" /> Performers</label>
+              </div>
+              <div class="who"><span id="stage-performers" title="Who plays this song on the stage; also used when the game file is built"></span><button id="btn-conduct" title="The arrow keys, Z and X conduct along and are judged, instead of adding notes (K)" aria-pressed="false">Conduct with keys</button></div>
+              <p class="muted small" title="The preview shows the events of your map at their times. How the game draws them, reads your hands and scores can only be checked in the headset.">A simulation of your map, not the game's own picture or scoring.</p>
+            </div>
+          </section>
 
-      <div class="columns">
-        <fieldset>
-          <legend>Song</legend>
-          <label>ID <input id="meta-id" /></label>
-          <label>Title <input id="meta-title" /></label>
-          <label>Artist <input id="meta-artist" /></label>
-          <label>Mapper <input id="meta-mapper" /></label>
-          <label>Version <input id="meta-version" /></label>
-          <div class="cover-row">
-            <img id="cover-img" alt="Cover" hidden />
-            <span id="cover-none" class="muted">No cover — the game gets a generated one</span>
-            <button id="btn-cover" class="secondary">Cover…</button>
-            <button id="btn-cover-remove" class="secondary" hidden>Remove</button>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Difficulty</legend>
-          <label>Difficulty <select id="difficulty"></select></label>
-          <label>Level (1–20) <input id="diff-level" type="number" min="1" max="20" /></label>
-          <label>New difficulty <input id="new-diff-id" placeholder="e.g. hard" /></label>
-          <button id="btn-add-diff">Add Difficulty</button>
-        </fieldset>
-        <fieldset id="orchestra">
-          <legend>Orchestra (Maestro)</legend>
-          <p class="muted">Everything here is added at the playhead. You can also draw in the “Long lines” and “Circles” rows of the timeline.</p>
-          <label>Side <select id="orc-side">
-            <option value="40">Far left (40)</option><option value="65">Left (65)</option><option value="90" selected>Centre (90)</option>
-            <option value="115">Centre-right (115)</option><option value="140">Right (140)</option><option value="165">Far right (165)</option>
-          </select> <button id="btn-set-side" class="secondary">Set from playhead</button></label>
-          <label>Long line for <input id="orc-beats" type="number" min="1" max="64" value="4" /> beats, on <select id="orc-on">
-            <option value="">its own track beside the notes</option><option value="40">far left</option><option value="65">left</option><option value="90">centre</option><option value="115">centre-right</option><option value="140">right</option><option value="165">far right</option>
-          </select></label>
-          <div class="orc-buttons">
-            <button id="btn-line-yellow" class="line-yellow" title="Hold your hand up until the line ends (key H)">▬ Long yellow <kbd>H</kbd></button>
-            <button id="btn-line-blue" class="line-blue" title="Hold your hand low until the line ends (key B)">▬ Long blue <kbd>B</kbd></button>
-          </div>
-          <label>Other <select id="orc-kind">
-            <option value="cut">Release (cut)</option><option value="crescendo">Louder (crescendo)</option><option value="decrescendo">Quieter (decrescendo)</option>
-          </select> <button id="btn-add-dyn" class="secondary">Add</button></label>
-          <label>Circle on <select id="orc-cue"></select> <button id="btn-add-cue" title="The ring closes and you point at these musicians (key C)">◎ Add circle <kbd>C</kbd></button></label>
-          <ul id="orc-list" class="orc-list"></ul>
-        </fieldset>
-        <fieldset class="grow">
-          <legend>Validation and Export</legend>
-          <p id="export-state"></p>
-          <ul id="issues"></ul>
-          <ul id="maestro-list"></ul>
-          <button id="btn-export">Export ZIP with Audio…</button>
-          <button id="btn-export-noaudio">Export ZIP without Audio…</button>
-        </fieldset>
+          <section id="panel-elements" class="panel scroll">
+            <h2>Orchestra elements</h2>
+            <div id="orchestra">
+              <p class="muted small">Added at the playhead. You can also draw in the “Long lines” and “Circles” rows of the timeline.</p>
+              <div class="row"><span>Side that plays</span><select id="orc-side">
+                <option value="40">Far left (40)</option><option value="65">Left (65)</option><option value="90" selected>Centre (90)</option>
+                <option value="115">Centre-right (115)</option><option value="140">Right (140)</option><option value="165">Far right (165)</option>
+              </select><button id="btn-set-side">Set from playhead</button></div>
+              <div class="row"><span>Long line</span><label><input id="orc-beats" class="num" type="number" min="1" max="64" value="4" /> beats</label><select id="orc-on" aria-label="Side of the line">
+                <option value="">beside the notes</option><option value="40">far left</option><option value="65">left</option><option value="90">centre</option><option value="115">centre-right</option><option value="140">right</option><option value="165">far right</option>
+              </select></div>
+              <div class="row"><span></span>
+                <button id="btn-line-yellow" class="line-yellow" title="Hold your hand up until the line ends (key H)">▲ Long yellow <kbd>H</kbd></button>
+                <button id="btn-line-blue" class="line-blue" title="Hold your hand low until the line ends (key B)">▼ Long blue <kbd>B</kbd></button></div>
+              <div class="row"><span>Other</span><select id="orc-kind">
+                <option value="cut">Release (cut)</option><option value="crescendo">Louder (crescendo)</option><option value="decrescendo">Quieter (decrescendo)</option>
+              </select><button id="btn-add-dyn">Add</button></div>
+              <div class="row"><span>Circle on</span><select id="orc-cue"></select><button id="btn-add-cue" title="The ring closes and you point at these musicians (key C)">◎ Add <kbd>C</kbd></button></div>
+            </div>
+            <h2>In this difficulty</h2>
+            <ul id="orc-list" class="event-list"></ul>
+          </section>
+
+          <section id="panel-song" class="panel scroll">
+            <h2>Song</h2>
+            <div class="form">
+              <label>Title <input id="meta-title" /></label>
+              <label>Artist <input id="meta-artist" /></label>
+              <label>Mapper <input id="meta-mapper" /></label>
+              <label>ID <input id="meta-id" title="Lowercase letters, digits, dots and hyphens; the folder name of the song" /></label>
+              <label>Version <input id="meta-version" /></label>
+              <label>Audio <span id="audio-name" class="muted">no song loaded</span></label>
+            </div>
+            <div class="cover-row">
+              <img id="cover-img" alt="Cover" hidden />
+              <span id="cover-none" class="muted">No cover — the game gets a generated one</span>
+              <button id="btn-cover">Cover…</button>
+              <button id="btn-cover-remove" hidden>Remove</button>
+            </div>
+            <h2>Difficulty</h2>
+            <div class="form">
+              <label>Editing <select id="difficulty"></select></label>
+              <label>Level (1–20) <input id="diff-level" class="num" type="number" min="1" max="20" /></label>
+              <label>New difficulty <span class="group"><input id="new-diff-id" placeholder="e.g. hard" /><button id="btn-add-diff">Add</button></span></label>
+            </div>
+          </section>
+
+          <section id="panel-checks" class="panel scroll">
+            <h2>Checks</h2>
+            <p id="export-state"></p>
+            <ul id="issues" class="event-list bad"></ul>
+            <p id="maestro-warnings" class="maestro-warnings"></p>
+            <ul id="maestro-list" class="event-list"></ul>
+            <h2>Export</h2>
+            <div class="stack">
+              <button id="btn-export">Export ZIP with Audio…</button>
+              <button id="btn-export-noaudio">Export ZIP without Audio…</button>
+              <p class="muted small">Without audio, players add the song file themselves; the app checks that it is the right one.</p>
+            </div>
+          </section>
+        </aside>
+        <nav id="rail" aria-label="Side panels">
+          <button data-panel="preview" title="Game preview (P)"><span aria-hidden="true">▷</span>Preview</button>
+          <button data-panel="elements" title="Sides, long lines and circles"><span aria-hidden="true">◎</span>Elements</button>
+          <button data-panel="song" title="Title, cover and difficulties"><span aria-hidden="true">♫</span>Song</button>
+          <button data-panel="checks" title="What blocks the export and what Maestro cannot play"><span aria-hidden="true">✓</span>Checks<i id="checks-badge" class="count-badge" hidden></i></button>
+        </nav>
       </div>
+      <span id="note-count" hidden></span>
     </section>
+
+    <dialog id="keys" class="keys" aria-label="Shortcuts">
+      <h3>Shortcuts</h3>
+      <div class="keys-grid">
+        <div><h4>Playback</h4><dl>
+          <dt><kbd>Space</kbd></dt><dd>play or pause</dd>
+          <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>loop start A, loop end B at the playhead</dd>
+          <dt><kbd>L</kbd></dt><dd>loop on or off</dd>
+          <dt><kbd>Shift</kbd>+<kbd>L</kbd></dt><dd>loop around the selection</dd>
+          <dt><kbd>J</kbd></dt><dd>playback to the selection</dd>
+          <dt><kbd>M</kbd> <kbd>T</kbd></dt><dd>metronome, tap the tempo</dd>
+        </dl><h4>Preview</h4><dl>
+          <dt><kbd>P</kbd></dt><dd>open or close the game preview</dd>
+          <dt><kbd>F</kbd></dt><dd>focus: large preview, small timeline</dd>
+          <dt><kbd>K</kbd></dt><dd>conduct with the arrow keys</dd>
+          <dt><kbd>Click</kbd></dt><dd>selects the event on the timeline</dd>
+          <dt><kbd>Double-click</kbd></dt><dd>also moves the playback there</dd>
+        </dl></div>
+        <div><h4>Notes</h4><dl>
+          <dt><kbd>Click</kbd></dt><dd>add a note, or remove the one there</dd>
+          <dt><kbd>Drag</kbd></dt><dd>move a note, or the whole selection</dd>
+          <dt><kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>Z</kbd><kbd>X</kbd></dt><dd>add a note at the playhead (tap along while it plays)</dd>
+          <dt><kbd>Alt</kbd>+<kbd>Click</kbd></dt><dd>long (hold) note — not playable in Maestro</dd>
+          <dt><kbd>H</kbd> <kbd>B</kbd> <kbd>C</kbd></dt><dd>long yellow line, long blue line, circle at the playhead</dd>
+        </dl><h4>Selection</h4><dl>
+          <dt><kbd>Shift</kbd>+drag</dt><dd>select an area · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>Click</kbd></dt><dd>select one note, line or circle</dd>
+          <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>one grid step earlier, later</dd>
+          <dt><kbd>2</kbd> <kbd>3</kbd> <kbd>N</kbd></dt><dd>both hands ×2, ×3, normal</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd></dt><dd>copy, cut, paste at the playhead</dd>
+          <dt><kbd>Del</kbd> <kbd>Esc</kbd></dt><dd>delete, clear the selection</dd>
+        </dl></div>
+      </div>
+      <p class="muted small"><kbd>Wheel</kbd> scrolls the timeline, <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> zooms. Click the waveform to move the playback. <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> undo and redo, <kbd>Ctrl</kbd>+<kbd>S</kbd> saves.</p>
+      <div class="toolbar"><span class="spacer"></span><button id="keys-close" class="primary">Close</button></div>
+    </dialog>
 
     <dialog id="game-songs" class="game-songs">
       <h3>Maestro's own songs</h3>
@@ -177,89 +273,105 @@
       <div class="toolbar"><span class="spacer"></span><button id="game-songs-cancel" class="secondary">Cancel</button><button id="game-songs-open" class="primary">Open</button></div>
     </dialog>
 
-    <section id="tab-mods" class="tab">
-      <fieldset>
-        <legend>Settings</legend>
-        <p>CustomSongs folder: <code id="songs-root"></code> <button id="btn-songs-root">Change…</button></p>
-        <p><label>Index (index.json) <input id="index-url" class="wide" placeholder="https://raw.githubusercontent.com/&lt;owner&gt;/&lt;repo&gt;/main/index.json" /></label>
-          <button id="btn-save-index-url">Save</button></p>
-      </fieldset>
-
-      <details class="share" id="share">
-        <summary>Share your songs — create an index.json</summary>
-        <p class="muted">Export your songs as ZIPs, upload them to one place (for example the assets of a GitHub release), then build the index here and publish it next to them. Others paste the index address in Settings above.</p>
-        <p><label>Download address of the ZIPs <input id="share-base" class="wide" placeholder="https://github.com/&lt;owner&gt;/&lt;repo&gt;/releases/download/v1/" /></label></p>
-        <p><button id="btn-build-index" class="primary">Choose ZIPs and create index.json…</button> <span id="share-result" class="muted"></span></p>
-        <ul id="share-skipped"></ul>
-      </details>
-
-      <div class="toolbar">
-        <input id="mods-search" type="search" placeholder="Search: title, artist, mapper, tag…" class="wide" />
+    <section id="tab-mods" class="tab page">
+      <div class="page-head">
+        <input id="mods-search" type="search" placeholder="Search title, artist, mapper, tag…" aria-label="Search songs" />
+        <div class="segmented" id="mods-filter" role="group" aria-label="Show">
+          <button data-filter="all" class="active">All</button><button data-filter="installed">Installed</button><button data-filter="updates">Updates</button><button data-filter="available">Not installed</button>
+        </div>
+        <span class="spacer"></span>
         <button id="btn-refresh-index">Refresh Index</button>
-        <button id="btn-install-zip">Install from ZIP…</button>
-        <span id="index-status" class="muted"></span>
+        <button id="btn-install-zip" class="primary">Install from ZIP…</button>
       </div>
-      <div id="mods-progress" class="toolbar" hidden>
+      <div id="mods-progress" class="notice" hidden>
         <progress id="mods-progress-bar" value="0" max="1"></progress>
-        <span id="mods-progress-text" class="muted">Connecting…</span>
+        <span id="mods-progress-text" class="muted num">Connecting…</span>
+        <span class="spacer"></span>
         <button id="btn-mods-cancel" class="danger">Cancel</button>
       </div>
-
-      <h2>Available Songs</h2>
-      <table>
-        <thead><tr><th>Title</th><th>Artist</th><th>Mapper</th><th>Version</th><th></th></tr></thead>
-        <tbody id="index-rows"></tbody>
+      <div id="mods-error" class="notice bad" role="alert" hidden>
+        <div><b id="mods-error-title"></b><ul id="mods-error-list"></ul></div>
+        <span class="spacer"></span>
+        <button id="mods-error-close" class="icon quiet" aria-label="Dismiss">✕</button>
+      </div>
+      <table class="songs">
+        <thead><tr><th>Song</th><th>Difficulties</th><th>Installed</th><th>Latest</th><th>Status</th><th><span class="sr">Actions</span></th></tr></thead>
+        <tbody id="song-rows"></tbody>
       </table>
-
-      <h2>Installed</h2>
-      <table>
-        <thead><tr><th>Title</th><th>ID</th><th>Version</th><th>Status</th><th></th></tr></thead>
-        <tbody id="installed-rows"></tbody>
-      </table>
-      <p id="installed-empty" class="muted">No songs installed.</p>
+      <div id="songs-empty" class="empty" hidden><b id="songs-empty-title"></b><p id="songs-empty-text" class="muted"></p></div>
+      <p id="index-status" class="muted small"></p>
+      <details class="section" id="mods-settings">
+        <summary>Folder and song index</summary>
+        <div class="form wide">
+          <label>CustomSongs folder <span class="group"><code id="songs-root"></code><button id="btn-songs-root">Change…</button></span></label>
+          <label>Index (index.json) <span class="group"><input id="index-url" class="wide" placeholder="https://raw.githubusercontent.com/&lt;owner&gt;/&lt;repo&gt;/main/index.json" /><button id="btn-save-index-url">Save</button></span></label>
+        </div>
+        <p class="muted small">The index is a list of songs somebody publishes. With its address set, new songs and updates appear in the table above.</p>
+      </details>
+      <details class="section share" id="share">
+        <summary>Share your songs — create an index.json</summary>
+        <p class="muted">Export your songs as ZIPs, upload them to one place (for example the assets of a GitHub release), then build the index here and publish it next to them. Others paste its address under “Folder and song index”.</p>
+        <div class="form wide"><label>Download address of the ZIPs <input id="share-base" class="wide" placeholder="https://github.com/&lt;owner&gt;/&lt;repo&gt;/releases/download/v1/" /></label></div>
+        <p><button id="btn-build-index">Choose ZIPs and create index.json…</button> <span id="share-result" class="muted"></span></p>
+        <ul id="share-skipped"></ul>
+      </details>
     </section>
-    <section id="tab-game" class="tab">
-      <p class="banner warn">The Maestro integration is experimental. Headset tests up to 2026-12-23: songs are listed and play with their own audio, gestures on time, circles and long lines register, the orchestra and the choir are on the stage; removing the mod, the soloists, the string group, the jazz band and own mixes are not tested yet. The original game files are never modified.</p>
-      <fieldset>
-        <legend>Game</legend>
-        <p>Folder: <code id="g-root"></code> <button id="g-detect">Detect Game</button> <button id="g-choose" class="secondary">Choose Folder…</button></p>
-        <p>Compatibility: <span id="g-compat"></span> <span id="g-build" class="muted"></span></p>
-        <p id="g-running" class="bad"></p>
-        <p id="g-ffmpeg" class="bad"></p>
-      </fieldset>
-      <fieldset>
-        <legend>Mod Custom Songs</legend>
-        <p>Status: <span id="g-mod"></span></p>
-        <p id="g-notice" class="warn"></p>
-        <ul id="g-conflicts"></ul>
-        <div class="toolbar">
-          <button id="g-rebuild">Rebuild Custom Songs</button>
-          <button id="g-install">Install to Maestro</button>
-          <button id="g-launch">Launch Maestro</button>
-          <span class="sep"></span>
-          <button id="g-repair" class="secondary">Repair Installation</button>
-          <button id="g-restore" class="secondary">Restore Previous Version</button>
-          <button id="g-remove" class="danger">Remove Custom Songs Mod</button>
-          <span class="sep"></span>
-          <button id="g-logs" class="secondary">View Logs</button>
-          <button id="g-diag" class="secondary">Collect Diagnostics</button>
-        </div>
-        <div id="g-progress" hidden><progress id="g-progress-bar" value="0" max="1"></progress> <span id="g-progress-text" class="muted"></span></div>
-        <div class="toolbar">
-          <label><input type="checkbox" id="g-auto" /> Rebuild automatically when songs change (never installs)</label>
-          <label>Orchestra <select id="g-orchestra"><option value="reference">from template (default)</option><option value="copy">own copy</option><option value="idle">no animation (experimental)</option></select></label>
-        </div>
-      </fieldset>
-      <h2>Songs in the Pak</h2>
-      <table>
-        <thead><tr><th>Active</th><th>Title</th><th>ID</th><th>Version</th><th>Performers</th><th>Status</th><th></th></tr></thead>
+
+    <section id="tab-game" class="tab page">
+      <div id="g-next" class="next-step" data-tone="todo">
+        <div><span class="eyebrow">Next step</span><h2 id="g-next-title"></h2><p id="g-next-text"></p></div>
+        <button id="g-next-btn" class="primary big"></button>
+      </div>
+      <div id="g-progress" class="notice" hidden><progress id="g-progress-bar" value="0" max="1"></progress> <span id="g-progress-text" class="muted num"></span></div>
+      <ol class="stages">
+        <li id="g-stage-game"><h3>Game</h3>
+          <p><span id="g-compat"></span></p>
+          <p class="path"><code id="g-root"></code></p>
+          <p id="g-build" class="muted small num"></p>
+          <p id="g-running" class="warn"></p>
+          <div class="group"><button id="g-detect">Detect Game</button><button id="g-choose">Choose Folder…</button></div>
+        </li>
+        <li id="g-stage-pak"><h3>Game file (pak)</h3>
+          <p><span id="g-pak"></span></p>
+          <p id="g-notice" class="muted small"></p>
+          <p id="g-ffmpeg" class="bad small"></p>
+          <div class="group"><button id="g-rebuild">Rebuild Custom Songs</button></div>
+          <p id="g-rebuild-why" class="why"></p>
+          <details><summary>Build options</summary>
+            <label class="check"><input type="checkbox" id="g-auto" /> Rebuild automatically when songs change (never installs)</label>
+            <label class="check">Players' movements <select id="g-orchestra"><option value="reference">from template (default)</option><option value="copy">own copy</option><option value="idle">no animation (experimental)</option></select></label>
+          </details>
+        </li>
+        <li id="g-stage-mod"><h3>In Maestro</h3>
+          <p><span id="g-mod"></span></p>
+          <ul id="g-conflicts"></ul>
+          <div class="group"><button id="g-install">Install to Maestro</button><button id="g-launch">Launch Maestro</button></div>
+          <p id="g-install-why" class="why"></p>
+          <p id="g-launch-why" class="why"></p>
+        </li>
+      </ol>
+      <h2>Songs in the pak</h2>
+      <table class="songs">
+        <thead><tr><th>In the pak</th><th>Song</th><th>Version</th><th>Performers</th><th>Status</th></tr></thead>
         <tbody id="g-songs"></tbody>
       </table>
       <p id="g-songs-empty" class="muted">No songs installed — add them on the Mod Manager tab.</p>
+      <h2>Care and troubleshooting</h2>
+      <div class="care">
+        <div><button id="g-repair">Repair Installation</button><p>Finishes an interrupted install or puts a missing file back.</p><p id="g-repair-why" class="why"></p></div>
+        <div><button id="g-restore">Restore Previous Version</button><p>Brings back the file that was in the game before the last install.</p><p id="g-restore-why" class="why"></p></div>
+        <div><button id="g-remove" class="danger">Remove Custom Songs Mod</button><p>Takes only this app's file out of the game. Backups stay.</p><p id="g-remove-why" class="why"></p></div>
+        <div><button id="g-logs">View Logs</button><p>What the app did, newest entries last.</p></div>
+        <div><button id="g-diag">Collect Diagnostics</button><p>Saves one file to attach to a bug report.</p><p id="g-diag-why" class="why"></p></div>
+      </div>
       <div id="g-logs-box" hidden>
-        <h2>Integration Log <button id="g-logs-folder" class="secondary">Open Folder</button> <span id="g-logs-file" class="muted mono"></span></h2>
+        <h2>Integration log <button id="g-logs-folder">Open Folder</button> <span id="g-logs-file" class="muted mono"></span></h2>
         <pre id="g-logs-text"></pre>
       </div>
+      <details class="section"><summary>What has been tested in the headset</summary>
+        <p>The Maestro integration is experimental. Headset tests up to 2026-12-23: songs are listed and play with their own audio, gestures on time, circles and long lines register, the orchestra and the choir are on the stage. Not tested yet: removing the mod, the soloists, the string group, the jazz band and own mixes.</p>
+      </details>
+      <p class="muted small">The original game files are never modified.</p>
     </section>
   </main>
   <div id="drop-overlay" hidden><div id="drop-text">Drop to open</div></div>
