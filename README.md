@@ -2,7 +2,7 @@
 
 A beatmap editor, mod manager and reference runtime for custom songs in Maestro. Specification: [SPEC.md](SPEC.md).
 
-![Beatmap editor playing a song: waveform, orchestra row, both-hands and low notes](docs/media/editor.gif)
+![Correcting a phrase: a click on a gesture in the preview selects it on the timeline, it is moved, and the phrase plays in a loop](docs/media/editor.gif)
 
 | Game preview | Mod Manager | Light theme |
 |---|---|---|

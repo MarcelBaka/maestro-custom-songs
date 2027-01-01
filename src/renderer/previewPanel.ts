@@ -1,6 +1,7 @@
 import type { EnsembleId } from "../core/ensemble";
 import { PlayAlong } from "../core/play-along";
 import { barBeat, beatsBetween, clampLead, groupBeats, HitMap, LAYERS, parseLayers, refKey, type Beat, type EventRef, type LayerState } from "../core/preview-model";
+import type { Loop } from "../core/transport";
 import type { Cue, Dynamics, Note, SideChange, Timing } from "../core/types";
 import { drawFalling, type Flash, type PreviewScene } from "./preview";
 import { drawStage } from "./stage";
@@ -18,6 +19,8 @@ export interface PreviewSource {
   playing: boolean;
   /** Changes when the position jumps (seek, loop). */
   epoch: string;
+  /** The loop, while the music keeps to it. */
+  loop: Loop | null;
   hasAudio: boolean;
   /** The project names an audio file that could not be loaded. */
   audioMissing: boolean;
@@ -49,6 +52,7 @@ export class PreviewPanel {
   private flashes: Flash[] = [];
   private beatsOf: Note[] | null = null;
   private beats: Beat[] = [];
+  private holds = false;
   private epoch = "";
   private index = new Map<Note, number>();
   private drawn: unknown[] = [];
@@ -124,6 +128,7 @@ export class PreviewPanel {
     if (edited) {
       this.beatsOf = s.notes;
       this.beats = groupBeats(s.notes);
+      this.holds = s.notes.some((n) => n.type === "hold");
     }
     if (this.conducting) {
       // a jump, a loop or an edit starts the score again: old results would belong to other notes
@@ -139,7 +144,7 @@ export class PreviewPanel {
 
     // nothing moved and nothing changed: keep the picture
     const c = this.canvas;
-    const state = [s.notes, s.sides, s.dynamics, s.cues, s.timing, s.positionMs, s.playing, s.ensemble, s.title, s.artist, s.selectionId, this.view, this.leadMs, this.layers, this.hover, this.conducting, c.clientWidth, c.clientHeight, window.devicePixelRatio, theme];
+    const state = [s.notes, s.sides, s.dynamics, s.cues, s.timing, s.positionMs, s.playing, s.ensemble, s.title, s.artist, s.selectionId, s.loop?.toMs, s.loop?.fromMs, this.view, this.leadMs, this.layers, this.hover, this.conducting, c.clientWidth, c.clientHeight, window.devicePixelRatio, theme];
     if (!this.flashes.length && state.every((v, i) => v === this.drawn[i])) return;
     this.drawn = this.flashes.length ? [] : state;
     this.frames++;
@@ -148,6 +153,7 @@ export class PreviewPanel {
     const scene: PreviewScene = {
       beats: this.beats, sides: s.sides, dynamics: s.dynamics, cues: s.cues, timing: s.timing, positionMs: s.positionMs, playing: s.playing, leadMs: this.leadMs, layers: this.layers, ensemble: s.ensemble, title: s.title, artist: s.artist,
       ...(this.conducting && play ? { judged: (n: Note) => play.judged.get(this.index.get(n) ?? -1), counts: play.counts } : {}),
+      ...(s.loop ? { loop: s.loop } : {}),
       flashes: this.flashes, now, selected: s.selected, hover: this.hover, hits: this.hits,
     };
     if (this.view === "stage") drawStage(c, scene);
@@ -164,16 +170,20 @@ export class PreviewPanel {
       pips.dataset.beat = String(at?.beat ?? 0);
       [...pips.children].forEach((p, i) => p.classList.toggle("on", i + 1 === at?.beat));
     }
-    const next = beatsBetween(this.beats, s.positionMs + 1, s.positionMs + 60_000)[0];
+    // in a loop the next gesture after B is the first one after A
+    let next = beatsBetween(this.beats, s.positionMs + 1, s.positionMs + 60_000)[0], wait = next ? next.t - s.positionMs : 0;
+    if (s.loop && (!next || next.t >= s.loop.toMs)) {
+      next = beatsBetween(this.beats, s.loop.fromMs, s.loop.toMs - 1)[0];
+      wait = next ? s.loop.toMs - s.positionMs + next.t - s.loop.fromMs : 0;
+    }
     const arrows = next && [...new Set(next.notes.map((n) => `${LANES[n.lane]!.arrow}${n.accent ? `×${n.accent}` : ""}`))].join(" ");
-    this.set("#pv-next", next ? `Next ${arrows} in ${((next.t - s.positionMs) / 1000).toFixed(1)} s` : this.beats.length ? "No more gestures" : "");
+    this.set("#pv-next", next ? `Next ${arrows} in ${(wait / 1000).toFixed(1)} s` : this.beats.length ? "No more gestures" : "");
     const p = this.conducting ? this.play : null;
     this.set("#pv-score", p ? `${p.counts.perfect + p.counts.good} hit · ${p.counts.miss} missed · combo ${p.combo} · ${Math.round(p.accuracy * 100)}%` : "");
-    const holds = s.notes.some((n) => n.type === "hold");
     this.set("#pv-message", !s.hasAudio
       ? s.audioMissing ? "The project's audio file was not found. Use Import Audio to add it again." : "Import a song to see its map here."
       : !this.beats.length ? `${s.difficulty} has no gestures yet. Click the lanes to add some, or use Auto-map.`
-      : holds ? "This map has hold notes. Maestro has no such gesture, so they are marked and will not be in the game." : "");
+      : this.holds ? "This map has hold notes. Maestro has no such gesture, so they are marked and will not be in the game." : "");
   }
 
   private set(id: string, text: string): void {

@@ -3,7 +3,7 @@ import { sideAt } from "../core/orchestra";
 import { beatLines, beatsBetween, linePhase, refKey, type EventRef } from "../core/preview-model";
 import { figuresOf, type Figure } from "../core/seating";
 import type { Cue, Note, SideChange } from "../core/types";
-import { beatsLeft, LINE_MARK, RING_MS, TAIL_MS, type PreviewScene } from "./preview";
+import { beatsLeft, inLoop, LINE_MARK, RING_MS, TAIL_MS, type PreviewScene } from "./preview";
 import { DYNAMICS_LOOK, fitCanvas } from "./waveform";
 
 /**
@@ -442,6 +442,16 @@ function drawTrack(g: CanvasRenderingContext2D, v: View, s: PreviewScene, x: num
     g.font = `600 10px ${FONT}`;
     g.fillText(String(l.bar), p.x + wd + 4, p.y + 3);
   }
+  if (s.loop && s.loop.toMs <= s.positionMs + s.leadMs) {
+    const p = onTrack(v, x, Math.max(0, (s.loop.toMs - s.positionMs) / s.leadMs));
+    g.strokeStyle = "#9aa5ff";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(p.x - W * p.k, p.y);
+    g.lineTo(p.x + W * p.k, p.y);
+    g.stroke();
+    note(g, p.x + W * p.k + 5, p.y - 2, "⟲ A", "#b9c1ff");
+  }
   // the white line glows when a gesture arrives (or is made, while conducting)
   let glow = 0, color = WHITE;
   if (!s.judged) {
@@ -482,7 +492,7 @@ function drawGestures(g: CanvasRenderingContext2D, v: View, s: PreviewScene, tra
       const j = s.judged?.(m);
       if (j === "perfect" || j === "good" || (!s.judged && dt < 0 && dt < -90)) return;
       const key = refKey({ kind: "note", t: m.t, lane: m.lane }), x = p.x + (i - (n - 1) / 2) * step, y = p.y - size * 0.9;
-      g.globalAlpha = Math.min(1, (1 - dt / s.leadMs) * 4) * (dt < 0 && !s.judged ? 1 + dt / 90 : 1);
+      g.globalAlpha = Math.min(1, (1 - dt / s.leadMs) * 4) * (dt < 0 && !s.judged ? 1 + dt / 90 : 1) * inLoop(s, b.t);
       drawGesture(g, x, y, size, m, j === "miss");
       g.globalAlpha = 1;
       if (s.selected(key) || s.hover === key) ring(g, x, y, size * 1.5, s.selected(key));
@@ -555,7 +565,7 @@ function drawLines(g: CanvasRenderingContext2D, v: View, s: PreviewScene, trackX
     const a = onTrack(v, x, q0), b = onTrack(v, x, q1), look = DYNAMICS_LOOK[d.kind], color = look.color(), running = phase === "running";
     const wa = W * a.k * (d.kind === "crescendo" ? 0.5 : 1), wb = W * b.k * (d.kind === "decrescendo" ? 0.5 : 1);
     g.save();
-    g.globalAlpha = running ? 0.86 : 0.5;
+    g.globalAlpha = (running ? 0.86 : 0.5) * inLoop(s, d.t);
     g.shadowColor = color;
     g.shadowBlur = running ? 18 : 0;
     g.fillStyle = color;
@@ -625,7 +635,7 @@ function drawCue(g: CanvasRenderingContext2D, v: View, s: PreviewScene, cue: Cue
   g.shadowBlur = 8;
   g.strokeStyle = WHITE;
   g.lineWidth = near ? 3 : 1.5;
-  g.globalAlpha = done ? Math.max(0, 1 + dt / TAIL_MS) : near ? 1 : 0.45;
+  g.globalAlpha = done ? Math.max(0, 1 + dt / TAIL_MS) : near ? inLoop(s, cue.t) : 0.45 * inLoop(s, cue.t);
   g.beginPath();
   g.arc(x, y, near ? r * (done ? 1 - dt / 500 : 1) : r * 0.6, 0, Math.PI * 2);
   g.stroke();

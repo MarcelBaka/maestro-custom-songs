@@ -822,7 +822,7 @@ export class Editor {
     if (!this.panel.open) return;
     const p = this.project, d = p.difficulties[this.diffIndex];
     this.panel.render({
-      notes: this.notes, sides: this.sides, dynamics: this.dynamics, cues: this.cues, timing: p.timing, positionMs, playing: this.engine.playing, epoch: this.engine.epoch,
+      notes: this.notes, sides: this.sides, dynamics: this.dynamics, cues: this.cues, timing: p.timing, positionMs, playing: this.engine.playing, epoch: this.engine.epoch, loop: this.engine.looping ? loopRange(this.loop, this.durationMs) : null,
       hasAudio: !!this.engine.buffer, audioMissing: !this.engine.buffer && !!p.audio, difficulty: d?.name ?? "—", title: p.meta.title, artist: p.meta.artist, ensemble: this.ensemble,
       selected: (key) => this.isSelected(key), selectionId: this.selectionId,
     });
