@@ -1,4 +1,4 @@
-import type { CueInstrument } from "./types";
+import { CUE_NAMES, type CueInstrument } from "./types";
 
 /**
  * Who performs a custom song on Maestro's stage. The player picks this per song in the app; it is not part of
@@ -109,6 +109,13 @@ export const playersAt = (id: EnsembleId, t: CueTarget): Player[] => {
   const on = playersOf(id);
   return t === "tutti" ? on : (FAMILY[t] ?? [t as Player]).filter((p) => on.includes(p));
 };
+
+const PLAYER_NAMES: Partial<Record<CueTarget, string>> = {
+  tuba: "tuba", bassDrum: "bass drum", piano: "piano", violinSolo: "solo violin", harpsichord: "harpsichord", saxophone: "saxophones",
+  drums: "drums", choir: "the choir", choirLeft: "choir, left", choirCenter: "choir, centre", choirRight: "choir, right", tutti: "everyone",
+};
+/** Who a circle points at, in words. */
+export const targetName = (t: CueTarget): string => PLAYER_NAMES[t] ?? CUE_NAMES[t as CueInstrument];
 
 export const ensembleName = (id: EnsembleId): string =>
   Object.hasOwn(PRESETS, id) ? PRESETS[id as PresetId].name : id.slice(7).split("+").map((g) => GROUP_NAMES[g as PerformerGroup]).join(", ");
