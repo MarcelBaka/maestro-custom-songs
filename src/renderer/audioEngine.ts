@@ -1,9 +1,11 @@
 import { DEFAULT_SOUND, type SoundSettings } from "../core/sound-settings";
+import { SongClock, type Loop } from "../core/transport";
 import type { Note, Timing } from "../core/types";
 
 /**
- * Web Audio playback. Song position is derived from AudioContext.currentTime (the audio clock),
- * and metronome/hitsound clicks are scheduled ahead on that same clock, so they stay sample-accurate.
+ * Web Audio playback. Song position is derived from AudioContext.currentTime (the audio clock, see SongClock),
+ * and metronome/hitsound clicks are scheduled ahead on that same clock, so they stay sample-accurate. The A–B
+ * loop runs inside the audio node, so jumping back to A leaves no gap and adds no error.
  */
 export class AudioEngine {
   readonly ctx = new AudioContext({ latencyHint: "interactive" });
@@ -21,10 +23,16 @@ export class AudioEngine {
   /** Keeps music plus clicks from clipping (loud bass and a click at once used to distort). */
   private readonly limiter = this.ctx.createDynamicsCompressor();
   private source: AudioBufferSourceNode | null = null;
-  private startCtxTime = 0;
-  private startOffsetMs = 0;
-  private scheduledUntilMs = 0;
+  private readonly clock = new SongClock();
+  private loop: Loop | null = null;
+  /** Up to where clicks are queued, in the clock's unbroken time. */
+  private scheduledUntil = 0;
   private timer: number | undefined;
+  /** The user wants sound: set while the audio device is still waking up, cleared by pause and stop. */
+  private wanted = false;
+  private seeks = 0;
+  /** Clicks queued on the audio clock that have not sounded yet: dropped when the position jumps. */
+  private readonly queued = new Set<OscillatorNode>();
   /** Number of clicks scheduled since load (used by the smoke test). */
   scheduledClicks = 0;
   onEnded: () => void = () => {};
@@ -82,48 +90,101 @@ export class AudioEngine {
   async load(bytes: ArrayBuffer): Promise<AudioBuffer> {
     this.stop();
     this.buffer = await this.ctx.decodeAudioData(bytes.slice(0));
+    this.clock.durationMs = this.durationMs;
     this.scheduledClicks = 0;
     return this.buffer;
   }
 
+  /** Forgets the song (a new or another project). */
+  unload(): void {
+    this.stop();
+    this.buffer = null;
+    this.clock.durationMs = 0;
+    this.loop = null;
+  }
+
   positionMs(): number {
-    if (!this.source) return this.startOffsetMs;
-    return Math.min(this.durationMs, this.startOffsetMs + (this.ctx.currentTime - this.startCtxTime) * 1000);
+    return this.clock.positionAt(this.ctx.currentTime);
+  }
+
+  /** Changes whenever the song position jumps: a seek, a stop, or the loop going back to A. */
+  get epoch(): string {
+    return `${this.seeks}:${this.clock.passesAt(this.ctx.currentTime)}`;
+  }
+
+  get looping(): boolean {
+    return this.clock.looping;
+  }
+
+  /** The A–B loop, or null. While music plays it takes effect at once, without losing the place. */
+  setLoop(loop: Loop | null): void {
+    if (loop?.fromMs === this.loop?.fromMs && loop?.toMs === this.loop?.toMs) return;
+    this.loop = loop;
+    if (this.source) {
+      this.halt(this.positionMs());
+      this.start();
+    }
   }
 
   async play(): Promise<void> {
     if (!this.buffer || this.source) return;
+    this.wanted = true;
     if (this.ctx.state !== "running") await this.ctx.resume();
-    if (this.startOffsetMs >= this.durationMs - 1) this.startOffsetMs = 0;
+    if (!this.wanted || !this.buffer || this.source) return; // paused, unloaded or started meanwhile
+    let at = this.positionMs();
+    if (at >= this.durationMs - 1) at = 0;
+    // Play with the loop on always plays the loop
+    if (this.loop && (at < this.loop.fromMs || at >= this.loop.toMs - 1)) at = this.loop.fromMs;
+    this.clock.stop(at);
+    this.start();
+  }
+
+  /** Starts a new audio node at the current position. */
+  private start(): void {
+    const at = this.positionMs(), when = this.ctx.currentTime + 0.05;
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffer;
     src.connect(this.bass);
-    this.startCtxTime = this.ctx.currentTime + 0.05;
-    src.start(this.startCtxTime, this.startOffsetMs / 1000);
+    this.clock.start(when, at, this.loop);
+    if (this.clock.looping) {
+      src.loop = true;
+      src.loopStart = this.loop!.fromMs / 1000;
+      src.loopEnd = this.loop!.toMs / 1000;
+    }
+    src.start(when, at / 1000);
     src.onended = () => {
       if (this.source === src) {
+        this.wanted = false;
         this.halt(this.durationMs);
         this.onEnded();
       }
     };
     this.source = src;
-    this.scheduledUntilMs = this.startOffsetMs;
+    this.scheduledUntil = at;
     this.schedule();
     this.timer = window.setInterval(() => this.schedule(), 25);
   }
 
   pause(): void {
+    this.wanted = false;
     if (this.source) this.halt(this.positionMs());
   }
 
   stop(): void {
+    this.wanted = false;
+    this.seeks++;
     this.halt(0);
   }
 
   seek(ms: number): void {
     const was = this.playing;
+    this.seeks++;
     this.halt(Math.max(0, Math.min(ms, this.durationMs)));
-    if (was) void this.play();
+    if (was && this.positionMs() < this.durationMs - 1) this.start();
+    else if (was) {
+      this.wanted = false;
+      this.onEnded();
+    }
   }
 
   private halt(atMs: number): void {
@@ -138,32 +199,32 @@ export class AudioEngine {
       s.disconnect();
     }
     window.clearInterval(this.timer);
-    this.startOffsetMs = atMs;
+    for (const o of this.queued) o.disconnect();
+    this.queued.clear();
+    this.clock.stop(atMs);
   }
 
-  private ctxTimeFor(songMs: number): number {
-    return this.startCtxTime + (songMs - this.startOffsetMs) / 1000;
-  }
-
-  /** Lookahead scheduler: everything in [scheduledUntil, now + 120 ms) is queued on the audio clock. */
+  /** Lookahead scheduler: everything up to 120 ms from now is queued on the audio clock, across loop jumps too. */
   private schedule(): void {
-    const from = this.scheduledUntilMs;
-    const to = this.positionMs() + 120;
+    const from = this.scheduledUntil;
+    const to = this.clock.linearAt(this.ctx.currentTime) + 120;
     if (to <= from) return;
-    const t = this.timing();
-    if (this.metronome) {
-      const beat = 60000 / t.bpm;
-      for (let k = Math.ceil((from - t.offsetMs) / beat); t.offsetMs + k * beat < to; k++) {
-        const ms = t.offsetMs + k * beat;
-        if (ms >= from && ms >= 0) this.click(this.ctxTimeFor(ms), k % 4 === 0 ? 1760 : 1100, 0.35);
+    const t = this.timing(), beat = 60000 / t.bpm;
+    for (const span of this.clock.spans(from, to)) {
+      const when = (ms: number) => this.clock.ctxTimeOf(span.linearMs + ms - span.fromMs);
+      if (this.metronome) {
+        for (let k = Math.ceil((span.fromMs - t.offsetMs) / beat); t.offsetMs + k * beat < span.toMs; k++) {
+          const ms = t.offsetMs + k * beat;
+          if (ms >= span.fromMs && ms >= 0) this.click(when(ms), k % 4 === 0 ? 1760 : 1100, 0.35);
+        }
+      }
+      if (this.hitsounds) {
+        for (const n of this.notes()) {
+          if (n.t >= span.fromMs && n.t < span.toMs) this.click(when(n.t), 620 + n.lane * 140, 0.5, 0.05);
+        }
       }
     }
-    if (this.hitsounds) {
-      for (const n of this.notes()) {
-        if (n.t >= from && n.t < to) this.click(this.ctxTimeFor(n.t), 620 + n.lane * 140, 0.5, 0.05);
-      }
-    }
-    this.scheduledUntilMs = to;
+    this.scheduledUntil = to;
   }
 
   private click(when: number, freq: number, gain: number, len = 0.03): void {
@@ -179,6 +240,8 @@ export class AudioEngine {
     o.connect(g).connect(this.clickFilter);
     o.start(when);
     o.stop(when + len + 0.01);
+    this.queued.add(o);
+    o.onended = () => this.queued.delete(o);
     this.scheduledClicks++;
   }
 }
