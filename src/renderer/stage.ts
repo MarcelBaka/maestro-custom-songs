@@ -1,44 +1,22 @@
-import { cueTarget, ensembleName, playersAt, type EnsembleId, type Player } from "../core/ensemble";
+import { cueTarget, playersAt, targetName, type EnsembleId, type Player } from "../core/ensemble";
 import { sideAt } from "../core/orchestra";
-import type { PlayAlong } from "../core/play-along";
+import { beatLines, beatsBetween, linePhase, refKey, type EventRef } from "../core/preview-model";
 import { figuresOf, type Figure } from "../core/seating";
-import type { Cue, Dynamics, Note, SideChange } from "../core/types";
-import { LEAD_MS, RING_MS, type Flash } from "./preview";
-import { DYNAMICS_LOOK } from "./waveform";
+import type { Cue, Note, SideChange } from "../core/types";
+import { beatsLeft, inLoop, LINE_MARK, RING_MS, TAIL_MS, type PreviewScene } from "./preview";
+import { DYNAMICS_LOOK, fitCanvas } from "./waveform";
 
 /**
  * The song seen from the conductor's desk: the performers at their places, gestures sliding down to the white
  * line above them, long lines beside it and circles closing on the musicians. All of it is drawn here; nothing
  * is taken from the game, so the hall and the costumes only suggest what the headset shows.
  */
-export interface StageState {
-  notes: Note[];
-  sides: SideChange[];
-  dynamics: Dynamics[];
-  cues: Cue[];
-  positionMs: number;
-  playing: boolean;
-  bpm: number;
-  offsetMs: number;
-  play: PlayAlong | null;
-  flashes: Flash[];
-  now: number;
-  title: string;
-  artist: string;
-  ensemble: EnsembleId;
-}
-
 const FONT = `"Segoe UI", system-ui, sans-serif`;
 const SERIF = `Georgia, "Times New Roman", serif`;
 const EYE = 2.05;
 const GOLD = "#f5c542", BLUE = "#4aa8ff", WHITE = "#ffffff";
 /** Direction of each lane on the screen: Down, Left, Right, Up, Down-left, Down-right. */
 const DIR: Array<[number, number]> = [[0, 1], [-1, 0], [1, 0], [0, -1], [-0.71, 0.71], [0.71, 0.71]];
-
-export const stageHeight = (w: number): number => Math.round(Math.min(640, Math.max(420, w * 0.5)));
-
-/** Nobody has pressed a key yet: the preview only shows the song, so nothing counts as missed. */
-export const watching = (p: PlayAlong | null): boolean => !p || p.counts.perfect + p.counts.good + p.wrong === 0;
 
 const cache = new Map<EnsembleId, Figure[]>();
 const figures = (id: EnsembleId): Figure[] => {
@@ -59,46 +37,48 @@ function trackSide(sides: SideChange[], ms: number): number {
   return from + (next.side - from) * k;
 }
 
-interface View { w: number; h: number; cx: number; hy: number; f: number }
+/** hitY: where gestures arrive; trackH: how far up they come from. Small views leave the decoration out. */
+interface View { w: number; h: number; cx: number; hy: number; f: number; hitY: number; trackH: number; small: boolean }
 const project = (v: View, right: number, ahead: number, up: number) => {
   const z = Math.max(0.35, ahead);
   return { x: v.cx + (v.f * right) / z, y: v.hy + (v.f * (EYE - up)) / z, k: v.f / z };
 };
 
-export function drawStage(canvas: HTMLCanvasElement, s: StageState): void {
+export function drawStage(canvas: HTMLCanvasElement, s: PreviewScene): void {
   const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = stageHeight(w);
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    canvas.style.height = `${h}px`;
-  }
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  fitCanvas(canvas, w, h);
   const g = canvas.getContext("2d")!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.textAlign = "left";
-  const v: View = { w, h, cx: w / 2, hy: h * 0.44, f: Math.min(w * 0.46, h * 1.02) };
+  const small = w < 620 || h < 360, tall = w < h * 1.25;
+  const v: View = { w, h, cx: w / 2, hy: h * (small || tall ? 0.53 : 0.44), f: tall ? Math.min(w * 0.6, h * 0.9) : Math.min(w * 0.46, h * 1.02), hitY: h * (small || tall ? 0.6 : 0.47), trackH: h * (small || tall ? 0.57 : 0.41), small };
   drawHall(g, v);
 
-  const beatMs = 60000 / Math.max(1, s.bpm);
-  const beat = (s.positionMs - s.offsetMs) / beatMs;
+  const beatMs = 60000 / Math.max(1, s.timing.bpm);
+  const beat = (s.positionMs - s.timing.offsetMs) / beatMs;
   const side = trackSide(s.sides, s.positionMs);
-  const activeCue = s.cues.find((c) => c.t - s.positionMs <= RING_MS && c.t - s.positionMs > -350);
-  const called = new Set<Player>(activeCue ? playersAt(s.ensemble, cueTarget(s.ensemble, activeCue.instrument)) : []);
+  const cues = s.layers.circles ? s.cues.filter((c) => c.t - s.positionMs <= s.leadMs && c.t - s.positionMs > -TAIL_MS) : [];
+  const now = cues.find((c) => c.t - s.positionMs <= RING_MS);
+  const called = new Set<Player>(now ? playersAt(s.ensemble, cueTarget(s.ensemble, now.instrument)) : []);
   const everyone = figures(s.ensemble);
-  for (const p of everyone) {
+  if (s.layers.performers) for (const p of everyone) {
     const at = project(v, p.right, p.ahead, p.up);
     if (at.x < -at.k * 1.2 || at.x > w + at.k * 1.2) continue;
     const near = Math.abs(Math.atan2(p.right, p.ahead) - angle(side) * 1.6);
-    const lit = called.has(p.player) ? 1 : near < 0.3 ? 0.86 : 0.62;
+    const lit = called.has(p.player) ? 1 : near < 0.3 ? 0.74 : 0.5;
     drawPerformer(g, at.x, at.y, at.k, p, s.playing ? beat : 0, lit, s.playing);
   }
-
-  drawLines(g, v, s);
-  drawTrack(g, v, s, side);
-  if (activeCue) drawCue(g, v, s, activeCue, everyone, called);
-  drawDesk(g, v, s);
-  drawBaton(g, v, s, beatMs);
-  caption(g, v, s, activeCue);
+  if (!small) {
+    drawDesk(g, v, s);
+    drawBaton(g, v, s, beatMs);
+  }
+  const trackX = v.cx + Math.tan(angle(side)) * v.f;
+  // the track first, then the lines beside it, then gestures and circles: nothing ever covers a gesture
+  drawTrack(g, v, s, trackX);
+  if (s.layers.lines) drawLines(g, v, s, trackX, beatMs);
+  drawGestures(g, v, s, trackX);
+  for (const c of cues) drawCue(g, v, s, c, everyone);
 }
 
 // ------------------------------------------------------------ hall
@@ -152,6 +132,7 @@ function drawHall(g: CanvasRenderingContext2D, v: View): void {
     top.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
     g.stroke();
   }
+  if (v.small) return;
   // curtains and the gilded edge of the stage
   for (const dir of [-1, 1]) {
     const edge = dir < 0 ? 0 : w, inner = w * 0.1;
@@ -427,32 +408,55 @@ const shade2 = (hex: string, k: number): string => {
 
 // ------------------------------------------------------------ gestures, lines, circles
 
-const TRACK_H = 0.36;
 /** Point on a track that runs from far away (q = 1) down to its white line (q = 0). */
-function onTrack(v: View, side: number, q: number) {
-  const x = v.cx + Math.tan(angle(side)) * v.f, y0 = v.h * 0.45;
-  return { x: x + (v.cx - x) * q * 0.12, y: y0 - v.h * TRACK_H * q, k: 1 - 0.62 * q };
+function onTrack(v: View, x: number, q: number) {
+  return { x: x + (v.cx - x) * q * 0.12, y: v.hitY - v.trackH * q, k: 1 - 0.55 * q };
 }
-const half = (v: View) => Math.min(92, v.w * 0.075);
+const half = (v: View) => Math.max(44, Math.min(96, v.w * (v.small ? 0.115 : 0.085)));
+const markSize = (v: View) => Math.max(12, Math.min(20, Math.min(v.h * 0.038, v.w * 0.04)));
 
-function drawTrack(g: CanvasRenderingContext2D, v: View, s: StageState, side: number): void {
-  const a = onTrack(v, side, 0), b = onTrack(v, side, 1), W = half(v);
+function drawTrack(g: CanvasRenderingContext2D, v: View, s: PreviewScene, x: number): void {
+  const a = onTrack(v, x, 0), b = onTrack(v, x, 1), W = half(v);
   const dark = g.createLinearGradient(0, b.y, 0, a.y);
-  dark.addColorStop(0, "rgba(0,0,0,0)");
-  dark.addColorStop(0.35, "rgba(0,0,0,.66)");
-  dark.addColorStop(1, "rgba(0,0,0,.8)");
+  dark.addColorStop(0, "rgba(0,0,0,.25)");
+  dark.addColorStop(0.35, "rgba(0,0,0,.74)");
+  dark.addColorStop(1, "rgba(0,0,0,.86)");
   g.fillStyle = dark;
   g.beginPath();
-  g.moveTo(b.x - W * b.k * 0.8, b.y);
-  g.lineTo(b.x + W * b.k * 0.8, b.y);
+  g.moveTo(b.x - W * b.k, b.y);
+  g.lineTo(b.x + W * b.k, b.y);
   g.lineTo(a.x + W, a.y);
   g.lineTo(a.x - W, a.y);
   g.fill();
-  const watch = watching(s.play);
-  // the white line glows when a gesture is made
+  // the beats of the grid: a bar's first beat is stronger and carries its number
+  if (s.layers.beats) for (const l of beatLines(s.timing, s.positionMs, s.positionMs + s.leadMs)) {
+    const p = onTrack(v, x, (l.t - s.positionMs) / s.leadMs), wd = W * p.k;
+    g.strokeStyle = l.bar ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.18)";
+    g.lineWidth = l.bar ? 1.5 : 1;
+    g.beginPath();
+    g.moveTo(p.x - wd, p.y);
+    g.lineTo(p.x + wd, p.y);
+    g.stroke();
+    if (!l.bar) continue;
+    g.fillStyle = "rgba(255,255,255,.75)";
+    g.font = `600 10px ${FONT}`;
+    g.fillText(String(l.bar), p.x + wd + 4, p.y + 3);
+  }
+  if (s.loop && s.loop.toMs <= s.positionMs + s.leadMs) {
+    const p = onTrack(v, x, Math.max(0, (s.loop.toMs - s.positionMs) / s.leadMs));
+    g.strokeStyle = "#9aa5ff";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(p.x - W * p.k, p.y);
+    g.lineTo(p.x + W * p.k, p.y);
+    g.stroke();
+    note(g, p.x + W * p.k + 5, p.y - 2, "⟲ A", "#b9c1ff");
+  }
+  // the white line glows when a gesture arrives (or is made, while conducting)
   let glow = 0, color = WHITE;
-  if (watch) for (const n of s.notes) { const d = s.positionMs - n.t; if (d >= 0 && d < 220) { glow = Math.max(glow, 1 - d / 220); color = n.accent ? GOLD : WHITE; } }
-  else for (const f of s.flashes) { const d = (s.now - f.at) / 450; if (d < 1 && 1 - d > glow) { glow = 1 - d; color = f.color; } }
+  if (!s.judged) {
+    for (const n of beatsBetween(s.beats, s.positionMs - 220, s.positionMs)) { glow = Math.max(glow, 1 - (s.positionMs - n.t) / 220); color = n.marks.length > 1 ? GOLD : WHITE; }
+  } else for (const f of s.flashes) { const d = (s.now - f.at) / 450; if (d < 1 && 1 - d > glow) { glow = 1 - d; color = f.color; } }
   g.save();
   g.shadowColor = color;
   g.shadowBlur = 8 + 26 * glow;
@@ -460,105 +464,198 @@ function drawTrack(g: CanvasRenderingContext2D, v: View, s: StageState, side: nu
   g.lineWidth = 3 + 2.5 * glow;
   g.beginPath();
   g.moveTo(a.x - W * (1 + 0.08 * glow), a.y);
-  g.quadraticCurveTo(a.x, a.y - 5, a.x + W * (1 + 0.08 * glow), a.y);
+  g.lineTo(a.x + W * (1 + 0.08 * glow), a.y);
   g.stroke();
   g.restore();
-  for (let i = s.notes.length - 1; i >= 0; i--) {
-    const n = s.notes[i]!, dt = n.t - s.positionMs;
-    if (dt > LEAD_MS || dt < -320) continue;
-    const judged = s.play?.judged.get(i);
-    if (judged === "perfect" || judged === "good" || (watch && dt < 0)) continue;
-    const missed = !watch && (judged === "miss" || dt < -160);
-    const p = onTrack(v, side, Math.max(-0.12, dt / LEAD_MS));
-    g.globalAlpha = Math.min(1, (1 - dt / LEAD_MS) * 3);
-    drawGesture(g, p.x, p.y - 13 * p.k, 15 * p.k * Math.min(1.25, v.h / 480), n, missed);
+  for (const f of s.judged ? s.flashes : []) {
+    const d = (s.now - f.at) / 450;
+    if (d >= 1) continue;
+    g.globalAlpha = 1 - d;
+    g.fillStyle = f.color;
+    g.font = `700 13px ${FONT}`;
+    g.textAlign = "center";
+    g.fillText(f.text, a.x, a.y + 20 + d * 8);
+    g.textAlign = "left";
     g.globalAlpha = 1;
   }
 }
 
+function drawGestures(g: CanvasRenderingContext2D, v: View, s: PreviewScene, trackX: number): void {
+  const R = markSize(v), W = half(v);
+  for (const b of beatsBetween(s.beats, s.positionMs - TAIL_MS, s.positionMs + s.leadMs).reverse()) {
+    const dt = b.t - s.positionMs, p = onTrack(v, trackX, Math.max(-0.06, dt / s.leadMs));
+    // dense places are drawn smaller instead of on top of each other
+    const room = ((b.gapMs / s.leadMs) * v.trackH) / (2.05 * R);
+    const n = b.marks.length, size = R * p.k * Math.max(0.42, Math.min(1, room)) * (n > 2 ? 0.84 : 1);
+    const step = Math.min(size * 2.35, (W * p.k * 1.9) / n);
+    b.marks.forEach((m, i) => {
+      const j = s.judged?.(m);
+      if (j === "perfect" || j === "good" || (!s.judged && dt < 0 && dt < -90)) return;
+      const key = refKey({ kind: "note", t: m.t, lane: m.lane }), x = p.x + (i - (n - 1) / 2) * step, y = p.y - size * 0.9;
+      g.globalAlpha = Math.min(1, (1 - dt / s.leadMs) * 4) * (dt < 0 && !s.judged ? 1 + dt / 90 : 1) * inLoop(s, b.t);
+      drawGesture(g, x, y, size, m, j === "miss");
+      g.globalAlpha = 1;
+      if (s.selected(key) || s.hover === key) ring(g, x, y, size * 1.5, s.selected(key));
+      s.hits.add({ kind: "note", t: m.t, lane: m.lane }, x, y, step, Math.max(16, size * 2.3));
+    });
+    if (b.notes.some((m) => m.type === "hold")) note(g, p.x + W * p.k + 6, p.y - size * 0.6, "hold note: not in Maestro", "#ff8d98");
+  }
+}
+
+/** Selected (dashed, as on the timeline) or under the pointer. */
+function ring(g: CanvasRenderingContext2D, x: number, y: number, r: number, selected: boolean): void {
+  g.strokeStyle = WHITE;
+  g.lineWidth = selected ? 2 : 1;
+  if (selected) g.setLineDash([4, 3]);
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.stroke();
+  g.setLineDash([]);
+  g.lineWidth = 1;
+}
+
+function note(g: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, align: CanvasTextAlign = "left"): void {
+  g.save();
+  g.font = `600 11px ${FONT}`;
+  g.textAlign = align;
+  // never cut off at the edge of the picture
+  const w = g.measureText(text).width, edge = g.canvas.clientWidth - 6;
+  x = align === "center" ? Math.max(6 + w / 2, Math.min(edge - w / 2, x)) : Math.max(6, Math.min(edge - w, x));
+  g.shadowColor = "rgba(0,0,0,.95)";
+  g.shadowBlur = 4;
+  g.fillStyle = color;
+  g.fillText(text, x, y);
+  g.fillText(text, x, y);
+  g.restore();
+}
+
 function drawGesture(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: Note, missed: boolean): void {
-  const [dx, dy] = DIR[n.lane]!, color = missed ? "#ff3b4e" : n.accent ? GOLD : n.low ? BLUE : WHITE;
-  const one = (cx: number) => {
-    const at = (a: number, b: number): [number, number] => [cx + dx * a - dy * b, y + dy * a + dx * b];
-    g.beginPath();
-    g.moveTo(...at(r, 0));
-    g.lineTo(...at(-r * 0.62, r * 1.02));
-    g.lineTo(...at(-r * 0.62, -r * 1.02));
-    g.closePath();
-    g.fillStyle = missed ? "rgba(255,59,78,.5)" : n.accent ? "rgba(245,197,66,.42)" : "rgba(255,255,255,.2)";
-    g.fill();
-    g.strokeStyle = color;
-    g.lineWidth = Math.max(1.6, r * 0.2);
-    g.lineJoin = "round";
-    g.stroke();
-  };
+  const [dx, dy] = DIR[n.lane]!, color = missed || n.type === "hold" ? "#ff3b4e" : n.accent ? GOLD : n.low ? BLUE : WHITE;
+  const at = (a: number, b: number): [number, number] => [x + dx * a - dy * b, y + dy * a + dx * b];
   g.save();
   g.shadowColor = color;
-  g.shadowBlur = 9;
-  const count = n.accent ?? 1;
-  for (let i = 0; i < count; i++) one(x + (i - (count - 1) / 2) * r * 2.5);
+  g.shadowBlur = 7;
+  g.beginPath();
+  g.moveTo(...at(r, 0));
+  g.lineTo(...at(-r * 0.62, r * 1.02));
+  g.lineTo(...at(-r * 0.62, -r * 1.02));
+  g.closePath();
+  g.fillStyle = missed ? "rgba(255,59,78,.5)" : n.accent ? "rgba(245,197,66,.5)" : n.low ? "rgba(74,168,255,.45)" : "rgba(255,255,255,.26)";
+  g.fill();
+  g.strokeStyle = color;
+  g.lineWidth = Math.max(1.5, r * 0.2);
+  g.lineJoin = "round";
+  g.stroke();
+  // low gestures also carry a bar under them: colour is not the only sign
+  if (n.low) g.fillRect(x - r, y + r * 1.25, r * 2, 2);
   g.restore();
 }
 
-/** Long lines: a wide beam on its own track, yellow to hold the hand up and blue to hold it low. */
-function drawLines(g: CanvasRenderingContext2D, v: View, s: StageState): void {
-  const W = half(v) * 0.62;
+/**
+ * Long lines: a beam on its own track, always beside the gestures. A line on the notes' own side is moved off
+ * them here (the checks warn about it). Yellow holds the hand up, blue low; louder opens up, quieter closes.
+ */
+function drawLines(g: CanvasRenderingContext2D, v: View, s: PreviewScene, trackX: number, beatMs: number): void {
+  const W = half(v) * 0.56;
   for (const d of s.dynamics) {
-    const end = Math.max(d.endT, d.t + 150);
-    if (d.t - s.positionMs > LEAD_MS || end < s.positionMs) continue;
-    const q0 = Math.max(0, (d.t - s.positionMs) / LEAD_MS), q1 = Math.min(1, (end - s.positionMs) / LEAD_MS), side = d.side ?? sideAt(s.sides, d.t);
-    const a = onTrack(v, side, q0), b = onTrack(v, side, q1), color = DYNAMICS_LOOK[d.kind].color();
+    const end = Math.max(d.endT, d.t + 150), phase = linePhase(d, s.positionMs);
+    if (d.t - s.positionMs > s.leadMs || phase === "done") continue;
+    const x = lineX(v, d.side ?? sideAt(s.sides, d.t), trackX, W);
+    const q0 = Math.max(0, (d.t - s.positionMs) / s.leadMs), q1 = Math.min(1, (end - s.positionMs) / s.leadMs);
+    const a = onTrack(v, x, q0), b = onTrack(v, x, q1), look = DYNAMICS_LOOK[d.kind], color = look.color(), running = phase === "running";
+    const wa = W * a.k * (d.kind === "crescendo" ? 0.5 : 1), wb = W * b.k * (d.kind === "decrescendo" ? 0.5 : 1);
     g.save();
-    g.globalAlpha = q0 > 0 ? 0.45 : 0.82;
+    g.globalAlpha = (running ? 0.86 : 0.5) * inLoop(s, d.t);
     g.shadowColor = color;
-    g.shadowBlur = q0 > 0 ? 0 : 22;
+    g.shadowBlur = running ? 18 : 0;
     g.fillStyle = color;
     g.beginPath();
-    g.moveTo(b.x - W * b.k, b.y);
-    g.lineTo(b.x + W * b.k, b.y);
-    g.lineTo(a.x + W * a.k, a.y);
-    g.lineTo(a.x - W * a.k, a.y);
+    g.moveTo(b.x - wb, b.y);
+    g.lineTo(b.x + wb, b.y);
+    g.lineTo(a.x + wa, a.y);
+    g.lineTo(a.x - wa, a.y);
     g.fill();
     g.restore();
-    if (q0 > 0) continue;
-    g.fillStyle = WHITE;
-    g.font = `600 13px ${FONT}`;
-    g.textAlign = "center";
-    g.fillText(DYNAMICS_LOOK[d.kind].label, a.x, a.y + 18);
-    g.textAlign = "left";
+    // start and end are bright edges; the end carries a small mark as soon as it is in view
+    g.strokeStyle = WHITE;
+    g.lineWidth = running ? 3 : 2;
+    g.beginPath();
+    g.moveTo(a.x - wa, a.y);
+    g.lineTo(a.x + wa, a.y);
+    if (q1 < 1 && d.endT > d.t) { g.moveTo(b.x - wb, b.y); g.lineTo(b.x + wb, b.y); }
+    g.stroke();
+    g.lineWidth = 1;
+    // the end is only named when nothing else starts there (a release often does, and says so itself)
+    const followed = s.dynamics.some((o) => o !== d && Math.abs(o.t - d.endT) < 60);
+    if (q1 < 1 && d.endT > d.t && a.y - b.y > 34 && !followed) note(g, b.x, b.y - 5, "end", WHITE, "center");
+    if (a.y - b.y > 18) {
+      g.fillStyle = "#10131a";
+      g.font = `700 ${Math.round(13 * a.k + 2)}px ${FONT}`;
+      g.textAlign = "center";
+      g.fillText(LINE_MARK[d.kind], a.x, a.y - 6);
+      g.textAlign = "left";
+    }
+    // under the white line while it runs; above its far edge while it is still coming, clear of the line before it
+    if (!running && d.endT <= d.t) note(g, a.x, b.y - 5, look.short, WHITE, "center");
+    else note(g, a.x, a.y + (running ? 16 : 13), running ? `${look.short}${d.endT > d.t ? beatsLeft(d.endT - s.positionMs, beatMs) : ""}` : look.short, running ? WHITE : "rgba(255,255,255,.8)", "center");
+    const ref: EventRef = { kind: "line", t: d.t, what: d.kind }, key = refKey(ref);
+    if (s.selected(key) || s.hover === key) {
+      g.strokeStyle = WHITE;
+      if (s.selected(key)) g.setLineDash([5, 4]);
+      g.strokeRect(a.x - W * a.k - 5, b.y - 5, W * a.k * 2 + 10, a.y - b.y + 10);
+      g.setLineDash([]);
+    }
+    s.hits.add(ref, a.x, (a.y + b.y) / 2, W * a.k * 2, Math.max(14, a.y - b.y));
   }
 }
 
-function drawCue(g: CanvasRenderingContext2D, v: View, s: StageState, cue: Cue, everyone: Figure[], who: Set<Player>): void {
+/** Where a line's track stands: at its side, but never on the gestures and never outside the picture. */
+function lineX(v: View, side: number, trackX: number, W: number): number {
+  const min = half(v) + W + 10;
+  let x = v.cx + Math.tan(angle(side)) * v.f;
+  if (Math.abs(x - trackX) < min) x = trackX + (x <= trackX ? -min : min);
+  if (x < W + 6) x = Math.max(W + 6, trackX - min) > trackX - min ? trackX + min : x;
+  if (x > v.w - W - 6) x = trackX - min;
+  return x;
+}
+
+/** Circles over the musicians they call: small while they are still coming, closing in the last second. */
+function drawCue(g: CanvasRenderingContext2D, v: View, s: PreviewScene, cue: Cue, everyone: Figure[]): void {
+  const target = cueTarget(s.ensemble, cue.instrument), who = new Set<Player>(playersAt(s.ensemble, target));
   // over the middle of those musicians who are in view
   const all = everyone.filter((p) => who.has(p.player)).map((p) => project(v, p.right, p.ahead, p.up + (CHOIR.includes(p.player) ? 1.5 : 1.15)));
-  const seen = all.filter((p) => p.x > 60 && p.x < v.w - 60 && p.y < v.h * 0.85);
-  const at = (seen.length ? seen : all).map((p) => ({ x: Math.max(60, Math.min(v.w - 60, p.x)), y: Math.min(v.h * 0.8, p.y) }));
-  const x = at.length ? at.reduce((a, p) => a + p.x, 0) / at.length : v.cx, y = at.length ? at.reduce((a, p) => a + p.y, 0) / at.length : v.h * 0.55;
-  const left = Math.max(0, (cue.t - s.positionMs) / RING_MS), done = cue.t <= s.positionMs, r = v.h * 0.045;
+  const m = v.small ? 34 : 60, seen = all.filter((p) => p.x > m && p.x < v.w - m && p.y < v.h * 0.85);
+  const at = (seen.length ? seen : all).map((p) => ({ x: Math.max(m, Math.min(v.w - m, p.x)), y: Math.min(v.h * 0.84, p.y) }));
+  const r = Math.max(13, v.h * 0.042);
+  const x = at.length ? at.reduce((a, p) => a + p.x, 0) / at.length : v.cx, y = Math.max(v.hitY + r + 22, at.length ? at.reduce((a, p) => a + p.y, 0) / at.length : v.h * 0.6);
+  const dt = cue.t - s.positionMs, done = dt <= 0, near = dt <= RING_MS, left = Math.max(0, dt / RING_MS);
+  const ref: EventRef = { kind: "circle", t: cue.t }, key = refKey(ref);
   g.save();
-  g.shadowColor = WHITE;
-  g.shadowBlur = 14;
+  g.shadowColor = "rgba(0,0,0,.9)";
+  g.shadowBlur = 8;
   g.strokeStyle = WHITE;
-  g.lineWidth = 3;
-  g.globalAlpha = done ? Math.max(0, 1 - (s.positionMs - cue.t) / 350) : 1;
+  g.lineWidth = near ? 3 : 1.5;
+  g.globalAlpha = done ? Math.max(0, 1 + dt / TAIL_MS) : near ? inLoop(s, cue.t) : 0.45 * inLoop(s, cue.t);
   g.beginPath();
-  g.arc(x, y, r * (done ? 1 + (s.positionMs - cue.t) / 500 : 1), 0, Math.PI * 2);
+  g.arc(x, y, near ? r * (done ? 1 - dt / 500 : 1) : r * 0.6, 0, Math.PI * 2);
   g.stroke();
   if (done) { g.fillStyle = "rgba(255,255,255,.35)"; g.fill(); }
-  else {
-    g.lineWidth = 5;
-    g.globalAlpha = 0.9 - left * 0.45;
+  else if (near) {
+    g.lineWidth = 4;
+    g.globalAlpha = 0.95 - left * 0.4;
     g.beginPath();
-    g.arc(x, y, r * (1 + 2.4 * left), 0, Math.PI * 2);
+    g.arc(x, y, r * (1 + 2 * left), 0, Math.PI * 2);
     g.stroke();
   }
   g.restore();
+  if (!done) note(g, x, y + (near ? r * (1 + 2 * left) : r * 0.6) + 14, `${near ? "Point: " : ""}${targetName(target)}`, near ? GOLD : "rgba(255,255,255,.75)", "center");
+  if (s.selected(key) || s.hover === key) ring(g, x, y, r * 1.6, s.selected(key));
+  s.hits.add(ref, x, y, r * 2.6, r * 2.6);
 }
 
 // ------------------------------------------------------------ the conductor
 
-function drawDesk(g: CanvasRenderingContext2D, v: View, s: StageState): void {
+function drawDesk(g: CanvasRenderingContext2D, v: View, s: PreviewScene): void {
   const { w, h, cx } = v, W = Math.min(210, w * 0.19), top = h * 0.87;
   g.fillStyle = "#4a1016";
   g.beginPath();
@@ -609,8 +706,8 @@ function drawDesk(g: CanvasRenderingContext2D, v: View, s: StageState): void {
     g.roundRect(x - 50, top - 38, 100, 24, 4);
     g.fill();
   };
-  const c = s.play?.counts, n = c ? c.perfect + c.good + c.miss : 0, watch = watching(s.play);
-  const good = watch || !n ? 0.8 : (c!.perfect + c!.good * 0.6) / n;
+  const c = s.counts, n = c ? c.perfect + c.good + c.miss : 0;
+  const good = !c || !n ? 0.8 : (c.perfect + c.good * 0.6) / n;
   box(cx - W * 0.62);
   const bar = g.createLinearGradient(cx - W * 0.62 - 46, 0, cx - W * 0.62 + 46, 0);
   bar.addColorStop(0, "#d9414c");
@@ -625,14 +722,14 @@ function drawDesk(g: CanvasRenderingContext2D, v: View, s: StageState): void {
   box(cx + W * 0.62);
   g.fillStyle = WHITE;
   g.font = `700 16px ${SERIF}`;
-  g.fillText(watch ? "♪" : String(c!.perfect * 100 + c!.good * 50), cx + W * 0.62, top - 20);
+  g.fillText(c ? String(c.perfect * 100 + c.good * 50) : "♪", cx + W * 0.62, top - 20);
   g.textAlign = "left";
 }
 
 /** Where the baton is: on the way from the last gesture to the next one. */
-function drawBaton(g: CanvasRenderingContext2D, v: View, s: StageState, beatMs: number): void {
+function drawBaton(g: CanvasRenderingContext2D, v: View, s: PreviewScene, beatMs: number): void {
   let last: Note | undefined, next: Note | undefined;
-  for (const n of s.notes) { if (n.t <= s.positionMs) last = n; else { next = n; break; } }
+  for (const b of beatsBetween(s.beats, s.positionMs - 4000, s.positionMs + 4000)) { if (b.t <= s.positionMs) last = b.notes[0]; else { next = b.notes[0]; break; } }
   const R = v.h * 0.085, at = (n?: Note): [number, number] => (n ? [DIR[n.lane]![0] * R, DIR[n.lane]![1] * R] : [0, 0]);
   const a = at(last), b = at(next);
   let q = 0;
@@ -669,20 +766,4 @@ function drawBaton(g: CanvasRenderingContext2D, v: View, s: StageState, beatMs: 
   g.lineTo(tx, ty);
   g.stroke();
   g.restore();
-}
-
-function caption(g: CanvasRenderingContext2D, v: View, s: StageState, cue?: Cue): void {
-  const lines: Array<[string, string, string]> = [
-    [`600 15px ${FONT}`, WHITE, ensembleName(s.ensemble)],
-    [`12px ${FONT}`, "rgba(255,255,255,.72)", "Our drawing of the stage. The hall and costumes are the ones you choose in Maestro."],
-  ];
-  if (cue && cue.t >= s.positionMs) lines.push([`600 13px ${FONT}`, GOLD, "Point at the musicians in the circle"]);
-  g.shadowColor = "rgba(0,0,0,.9)";
-  g.shadowBlur = 5;
-  lines.forEach(([font, color, text], i) => {
-    g.font = font;
-    g.fillStyle = color;
-    g.fillText(text, 18, v.h * 0.13 + 22 + i * 19, v.w * 0.32);
-  });
-  g.shadowBlur = 0;
 }

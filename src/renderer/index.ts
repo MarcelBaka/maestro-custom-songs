@@ -54,8 +54,23 @@ mods.onEdit = (id) => {
   document.querySelector<HTMLButtonElement>('nav button[data-tab="editor"]')?.click();
   void editor.openSong(id);
 };
+game.onMods = () => document.querySelector<HTMLButtonElement>('nav button[data-tab="mods"]')?.click();
 mods.init();
 game.init();
+
+// Drop-down menus: one at a time; a click elsewhere, a choice or Escape closes them.
+const menus = [...document.querySelectorAll<HTMLDetailsElement>("details.menu")];
+document.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  for (const m of menus) if (m.open && (!m.contains(t) || t.closest(".menu-items button"))) m.open = false;
+});
+window.addEventListener("keydown", (e) => {
+  const open = menus.find((m) => m.open);
+  if (e.key !== "Escape" || !open) return;
+  e.stopImmediatePropagation(); // the editor's own Escape waits for the next press
+  open.open = false;
+  open.querySelector("summary")?.focus();
+}, { capture: true });
 window.addEventListener("beforeunload", (e) => {
   if (editor.dirty && !$("body").dataset.smoke) e.returnValue = "";
 });

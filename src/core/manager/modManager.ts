@@ -34,6 +34,9 @@ export interface InstalledSong {
   version: string;
   title: string;
   artist: string;
+  mapper: string;
+  /** Names and levels from song.json, easiest first. */
+  difficulties: Array<{ name: string; level: number }>;
   hasAudio: boolean;
   receipt?: InstallReceipt;
   valid: boolean;
@@ -360,6 +363,8 @@ export class ModManager {
         version: v.manifest?.version ?? receipt?.version ?? "?",
         title: v.manifest?.title ?? e.name,
         artist: v.manifest?.artist ?? "",
+        mapper: v.manifest?.mapper ?? "",
+        difficulties: (v.manifest?.difficulties ?? []).map((d) => ({ name: d.name, level: d.level })).sort((a, b) => a.level - b.level),
         hasAudio: v.hasAudio,
         receipt,
         valid: v.valid,

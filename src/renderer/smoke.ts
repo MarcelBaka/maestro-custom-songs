@@ -1,4 +1,7 @@
 import { addNote } from "../core/editing";
+import { refKey } from "../core/preview-model";
+import { SongClock } from "../core/transport";
+import { makeSineWav } from "../core/wav";
 import type { Editor } from "./editor";
 import { LAYOUT } from "./waveform";
 
@@ -60,8 +63,9 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
 
     // a real mouse click on the Up lane adds a note there; a second click on it removes it
     const rect = editor.canvas.getBoundingClientRect();
-    const clickAt = (x: number, y: number) =>
-      editor.canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: rect.left + 1 + x, clientY: rect.top + 1 + y }));
+    const clickAt = (x: number, y: number) => {
+      for (const type of ["mousedown", "mouseup"]) editor.canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: rect.left + 1 + x, clientY: rect.top + 1 + y }));
+    };
     const cx = LAYOUT.gutter + 120;
     const cy = LAYOUT.rulerH + LAYOUT.waveH + LAYOUT.stripH + LAYOUT.laneH / 2; // first row = Up (lane 3), below the orchestra row
     const before = editor.notes.length;
@@ -274,17 +278,21 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         editor.dirty = false;
         await editor.openSong(song.id);
         await sleep(300);
+        if (!editor.panel.open) editor.togglePreview();
         editor.engine.seek(3000);
-        editor.togglePreview();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" })); // conduct with the keys
+        await editor.engine.play();
         await sleep(900);
-        const next = editor.play?.notes.find((n) => n.t > editor.engine.positionMs());
-        if (next) editor.previewHit(next.lane);
+        const next = editor.panel.play?.notes.find((n) => n.t > editor.engine.positionMs());
+        if (next) window.dispatchEvent(new KeyboardEvent("keydown", { key: { 0: "ArrowDown", 1: "ArrowLeft", 2: "ArrowRight", 3: "ArrowUp" }[next.lane as 0 | 1 | 2 | 3] }));
+        const notesBefore = editor.notes.length;
         await window.mcs.smokeShot("game-preview");
-        const p = editor.play;
-        (report as unknown as { preview: unknown }).preview = { mode: editor.previewMode, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
-        report.checks.gamePreview = editor.previewMode && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1;
+        const p = editor.panel.play;
+        (report as unknown as { preview: unknown }).preview = { open: editor.panel.open, hasPlay: !!p, counts: p?.counts, wrong: p?.wrong, pos: Math.round(editor.engine.positionMs()), next: next?.t, playing: editor.engine.playing };
+        report.checks.gamePreview = editor.panel.open && !!p && p.counts.perfect + p.counts.good + p.wrong >= 1 && editor.notes.length === notesBefore;
+        editor.engine.pause();
+        editor.panel.setConducting(false);
         // performers: picked in the preview, kept by the app for this song, shown on the game tab; the other view draws too
-        const stageH = editor.canvas.height;
         const picker = () => document.querySelector<HTMLSelectElement>("#stage-performers select")!;
         picker().value = "choir";
         picker().dispatchEvent(new Event("change"));
@@ -298,23 +306,24 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         view.value = "lanes";
         view.dispatchEvent(new Event("change"));
         await sleep(150);
-        const lanesH = editor.canvas.height;
+        const lanes = editor.panel.view;
         view.value = "stage";
         view.dispatchEvent(new Event("change"));
         editor.setEnsemble("orchestra");
         await sleep(300);
         const back = await window.mcs.gameEnsembles();
-        report.checks.performers = kept.ok && kept.value[song.id] === "choir" && back.ok && !(song.id in back.value) && boxes === 7 && stageH > lanesH;
-        (report as unknown as { performers: unknown }).performers = { kept, back, boxes, stageH, lanesH };
+        report.checks.performers = kept.ok && kept.value[song.id] === "choir" && back.ok && !(song.id in back.value) && boxes === 7 && lanes === "lanes" && editor.panel.view === "stage";
+        (report as unknown as { performers: unknown }).performers = { kept, back, boxes };
         report.ok = report.ok && report.checks.performers;
-        editor.togglePreview();
-        // entering the preview after the song ended starts from the beginning with every note open (PR #3 review)
+        // Play after the song ended starts from the beginning, with every note open (PR #3 review)
         editor.engine.seek(editor.engine.durationMs);
-        editor.togglePreview();
+        editor.panel.setConducting(true);
+        await editor.engine.play();
         await sleep(200);
-        report.checks.previewFromEnd = !!editor.play && editor.play.judged.size === 0 && editor.engine.positionMs() < 1000;
-        editor.togglePreview();
-        report.ok = report.ok && report.checks.previewFromEnd && report.checks.maestroWarnings && report.checks.selectionTools && report.checks.autoMapAll && report.checks.gamePreview;
+        report.checks.previewFromEnd = !!editor.panel.play && editor.panel.play.counts.miss === 0 && editor.engine.positionMs() < 1000;
+        editor.engine.pause();
+        editor.panel.setConducting(false);
+        report.ok = report.ok && report.checks.previewFromEnd && !!report.checks.maestroWarnings && !!report.checks.selectionTools && !!report.checks.autoMapAll && !!report.checks.gamePreview;
         // game elements: both hands, no small blue notes (no button, no key), a diagonal, a side change, long lines and circles, drawn and kept per difficulty
         editor.engine.pause();
         const before = editor.notes.length;
@@ -358,11 +367,9 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         await sleep(150);
         await window.mcs.smokeShot("game-elements");
         const orcItems = document.querySelectorAll("#orc-list li").length;
-        editor.togglePreview();
         editor.engine.seek(4600);
         await sleep(200);
         await window.mcs.smokeShot("game-elements-preview");
-        editor.togglePreview();
         report.checks.gameElements = !!accented && low && diag && editor.sides.length === 1 && editor.sides[0]!.side === 40 && drawnOk && orcItems === 6 && editor.notes.length === before + 1;
         (report as unknown as { gameElements: unknown }).gameElements = { accented: !!accented, low, diag, sides: editor.sides, drawn, orcItems };
         report.ok = report.ok && report.checks.gameElements;
@@ -372,5 +379,170 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
     report.errors.push(`game tab: ${String(e)}`);
     report.ok = false;
   }
+  // correcting a phrase with the preview open, on a song made here (so it also runs where no songs are installed)
+  try {
+    document.querySelector<HTMLButtonElement>('nav button[data-tab="editor"]')?.click();
+    editor.dirty = false;
+    document.querySelector<HTMLButtonElement>("#btn-new")!.click();
+    const wav = makeSineWav({ durationMs: 24_000, freq: 220, sampleRate: 22050, clickBpm: 126 });
+    editor.project.meta = { id: "qa-song", title: "QA Song", artist: "Synthetic", mapper: "Smoke test", version: "1.0.0" };
+    editor.project.timing = { bpm: 126, offsetMs: 430, snap: 4 }; // an offset that is not zero
+    await editor.loadAudio({ path: "qa.wav", name: "qa.wav", bytes: wav.buffer.slice(0) as ArrayBuffer });
+    const beat = 60000 / 126;
+    editor.project.difficulties[0]!.notes = Array.from({ length: 48 }, (_, i) => ({ t: Math.round(430 + i * beat), lane: [0, 3, 1, 2][i % 4]!, type: "tap" as const, ...(i % 8 === 0 ? { accent: 2 as const } : {}) }));
+    editor.syncForm();
+    await correctionLoop(editor, report, sleep);
+    editor.dirty = false;
+  } catch (e) {
+    report.errors.push(`correction loop: ${String((e as Error).stack ?? e)}`);
+  }
+  report.ok = report.ok && ["correctionLoop", "loopPlayback", "previewLayers", "previewClosed"].every((c) => report.checks[c]);
   window.mcs.smokeReport(report);
+}
+
+/**
+ * The way a mapper corrects a phrase, with real events: click a gesture in the preview, move it, undo, redo, loop it.
+ * Also the loop itself: the browser's audio node has to be where the editor's clock says it is.
+ */
+async function correctionLoop(editor: Editor, report: { checks: Record<string, boolean> }, sleep: (ms: number) => Promise<unknown>): Promise<void> {
+  const info: Record<string, unknown> = {};
+  (report as unknown as { correction: unknown }).correction = info;
+  const key = (k: string, o: KeyboardEventInit = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, ...o }));
+  const inPreview = (k: string) => editor.panel.hits.find(k);
+  const clickPreview = (k: string, o: MouseEventInit = {}) => {
+    const at = inPreview(k), box = editor.panel.canvas.getBoundingClientRect();
+    if (at) editor.panel.canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: box.left + at.x, clientY: box.top + at.y, ...o }));
+    return !!at;
+  };
+  // click a coming gesture: it is selected and brought into view, and the playback stays where it is
+  editor.engine.pause();
+  editor.engine.seek(4700);
+  editor.view.startMs = 20_000; // somewhere else
+  await sleep(80);
+  const target = editor.notes.find((n) => n.t > 5000)!, k0 = refKey({ kind: "note", t: target.t, lane: target.lane });
+  const clicked = clickPreview(k0);
+  await sleep(80);
+  const x = (target.t - editor.view.startMs) * editor.view.pxPerMs, inView = x > 0 && x < editor.canvas.clientWidth - LAYOUT.gutter;
+  const selected = editor.selection.size === 1 && editor.selection.has(`${target.t}:${target.lane}`) && Math.round(editor.engine.positionMs()) === 4700;
+  await window.mcs.smokeShot("preview-selected");
+  // one grid step later, undo, redo: the preview shows each state at once, and the selection stays on the note
+  const step = 60000 / editor.project.timing.bpm / editor.project.timing.snap, k1 = refKey({ kind: "note", t: Math.round(target.t + step), lane: target.lane });
+  const shown = async () => { await sleep(80); return { old: !!inPreview(k0), moved: !!inPreview(k1), sel: editor.selection.size }; };
+  key(".");
+  const moved = await shown();
+  key("z", { ctrlKey: true });
+  const undone = await shown();
+  key("y", { ctrlKey: true });
+  const redone = await shown();
+  key("z", { ctrlKey: true });
+  // loop around it: from beat to beat, and the music really starts at A
+  key("L", { shiftKey: true });
+  const loop = { ...editor.loop };
+  Object.assign(info, { clicked, selected, inView, moved, undone, redone, loop });
+  const ok = (v: { old: boolean; moved: boolean; sel: number }, wantMoved: boolean) => v.moved === wantMoved && v.old === !wantMoved && v.sel === 1;
+  report.checks.correctionLoop = clicked && selected && inView && ok(moved, true) && ok(undone, false) && ok(redone, true) && loop.on && loop.a! < target.t && loop.b! > target.t;
+
+  // the loop: many jumps in a short time, the position compared with the audio clock alone
+  editor.loop = { a: 5000, b: 5400, on: false };
+  editor.toggleLoop();
+  editor.engine.seek(4900);
+  await editor.engine.play(); // outside the loop: starts at A
+  const t0 = editor.engine.ctx.currentTime, p0 = editor.engine.positionMs();
+  let worst = 0, outside = 0;
+  for (let i = 0; i < 30; i++) {
+    await sleep(60);
+    const t = editor.engine.ctx.currentTime, p = editor.engine.positionMs(), linear = Math.max(0, (t - t0) * 1000 - 50);
+    const want = 5000 + (linear % 400), d = Math.abs(p - want);
+    worst = Math.max(worst, Math.min(d, 400 - d));
+    if (p < 5000 || p >= 5400) outside++;
+  }
+  // rapid seeking while it plays leaves one sound and the right place
+  for (let i = 0; i < 25; i++) editor.engine.seek(2000 + i * 300);
+  const at = editor.engine.ctx.currentTime;
+  await sleep(300);
+  const drift = Math.abs(editor.engine.positionMs() - (2000 + 24 * 300 + Math.max(0, (editor.engine.ctx.currentTime - at) * 1000 - 50)));
+  editor.engine.pause();
+  // the same loop in an offline audio graph: a buffer whose value is its own time shows where the node really is
+  const rate = 44100, off = new OfflineAudioContext(1, rate * 6, rate), ramp = off.createBuffer(1, rate * 4, rate), data = ramp.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = i / data.length;
+  const node = off.createBufferSource(), clock = new SongClock();
+  node.buffer = ramp;
+  node.connect(off.destination);
+  Object.assign(node, { loop: true, loopStart: 1.2, loopEnd: 1.9 });
+  node.start(0.05, 0.5);
+  clock.durationMs = 4000;
+  clock.start(0.05, 500, { fromMs: 1200, toMs: 1900 });
+  const out = (await off.startRendering()).getChannelData(0);
+  let nodeError = 0;
+  for (let i = Math.round(rate * 0.06); i < out.length; i += 441) {
+    const d = Math.abs(out[i]! * 4000 - clock.positionAt(i / rate));
+    nodeError = Math.max(nodeError, Math.min(d, Math.abs(700 - d)));
+  }
+  Object.assign(info, { loopWorstMs: worst, outside, seekDriftMs: drift, nodeErrorMs: nodeError, startedAt: Math.round(p0) });
+  report.checks.loopPlayback = Math.round(p0) === 5000 && worst < 12 && outside === 0 && drift < 15 && nodeError < 0.1;
+  // markers that cannot make a loop are refused
+  editor.loop = { a: 5000, b: null, on: false };
+  editor.setLoopPoint("b", 5050);
+  const tooClose = !editor.loop.on;
+  editor.setLoopPoint("b", 3000); // the wrong way round
+  const swapped = editor.loop.a === 3000 && editor.loop.b === 5000;
+  editor.setLoopPoint("b", 9e9);
+  const clamped = editor.loop.b === Math.round(editor.durationMs);
+  document.querySelector<HTMLButtonElement>("#btn-loop-clear")!.click();
+  report.checks.loopPlayback = report.checks.loopPlayback && tooClose && swapped && clamped && editor.loop.a === null && !editor.engine.looping;
+
+  // layers: switching one off hides its events and leaves the map alone
+  editor.engine.seek(6000);
+  editor.addDynamicsAtPlayhead("sustain", 2);
+  editor.engine.seek(7500);
+  editor.addCue(7500, "cello");
+  editor.engine.seek(6500);
+  await sleep(80);
+  const line = refKey({ kind: "line", t: editor.dynamics[0]!.t, what: "sustain" }), circle = refKey({ kind: "circle", t: editor.cues[0]!.t });
+  const map = JSON.stringify(editor.project), before = !!inPreview(line) && !!inPreview(circle);
+  const layer = (id: string) => document.querySelector<HTMLInputElement>(`#layer-${id}`)!.click();
+  layer("lines");
+  layer("circles");
+  await sleep(80);
+  const hidden = !inPreview(line) && !inPreview(circle);
+  layer("lines");
+  layer("circles");
+  await sleep(80);
+  const back = !!inPreview(line) && !!inPreview(circle);
+  // a line picked in the preview can be changed in the bar under the timeline
+  clickPreview(line);
+  const kind = document.querySelector<HTMLSelectElement>("#sel-line-kind")!;
+  const sameMap = JSON.stringify(editor.project) === map;
+  kind.value = "contain";
+  kind.dispatchEvent(new Event("change"));
+  const changed = editor.dynamics[0]!.kind === "contain" && editor.element?.kind === "line";
+  Object.assign(info, { before, hidden, back, sameMap, changed });
+  report.checks.previewLayers = before && hidden && back && sameMap && changed;
+
+  // another difficulty: the timeline and the preview change together; a closed preview draws nothing and keeps the zoom
+  const input = document.querySelector<HTMLInputElement>("#new-diff-id")!;
+  input.value = "qa";
+  document.querySelector<HTMLButtonElement>("#btn-add-diff")!.click();
+  await sleep(80);
+  const label = () => document.querySelector("#pv-diff")!.textContent;
+  const empty = label() === "Qa" && editor.notes.length === 0 && /no gestures yet/.test(document.querySelector("#pv-message")!.textContent ?? "") && editor.panel.hits.size === 0;
+  document.querySelector<HTMLButtonElement>("#diff-tabs button")!.click();
+  await sleep(80);
+  const first = label() === editor.project.difficulties[0]!.name && editor.panel.hits.size > 0;
+  const zoom = editor.view.pxPerMs, start = editor.view.startMs;
+  editor.togglePreview();
+  const frames = editor.panel.frames;
+  editor.engine.seek(6000);
+  editor.view.startMs = start;
+  await sleep(200);
+  const still = editor.panel.frames === frames && editor.view.pxPerMs === zoom && editor.view.startMs === start;
+  editor.togglePreview();
+  editor.setFocus(true);
+  await sleep(120);
+  const big = editor.panel.canvas.clientWidth > editor.canvas.clientWidth * 0.5 && LAYOUT.compact;
+  await window.mcs.smokeShot("focus");
+  editor.setFocus(false);
+  await sleep(80);
+  Object.assign(info, { empty, first, still, big });
+  report.checks.previewClosed = empty && first && still && big && editor.view.pxPerMs === zoom && editor.panel.frames > frames;
 }

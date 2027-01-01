@@ -23,8 +23,10 @@ describe("themes", () => {
     const t = THEMES[id];
     expect(contrast(t.text, t.bg)).toBeGreaterThanOrEqual(7);
     expect(contrast(t.text, t.panel)).toBeGreaterThanOrEqual(7);
-    expect(contrast(t.muted, t.panel)).toBeGreaterThanOrEqual(3);
-    expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(3);
+    // small text: hints, states and warnings on both surfaces (WCAG AA)
+    for (const c of [t.muted, t.ok, t.warn, t.bad]) for (const on of [t.bg, t.panel]) expect(contrast(c, on)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+    for (const on of [t.bg, t.panel]) expect(contrast(t.accent, on)).toBeGreaterThanOrEqual(3); // focus ring and markers
     for (const lane of t.lanes) expect(contrast(t.canvas.noteText, lane)).toBeGreaterThanOrEqual(2.4);
     expect(new Set(t.lanes).size).toBe(6);
   });
