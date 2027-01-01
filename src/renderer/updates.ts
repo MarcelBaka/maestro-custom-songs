@@ -1,56 +1,31 @@
+import { updateView } from "../core/update-text";
 import type { UpdateStatus } from "../shared/api";
 import { $, toast } from "./ui";
 
 /** The header's update corner: version, "Check for updates", then Download / Restart and install when there is one. */
 export function initUpdates(): void {
-  const text = $("#update-text");
-  const btn = $<HTMLButtonElement>("#btn-update");
+  const text = $("#update-text"), btn = $<HTMLButtonElement>("#btn-update");
   let last: UpdateStatus["state"] | null = null;
+  let asked = false; // a failed check is only announced when the user asked for it, not at every start without network
   const show = (s: UpdateStatus) => {
-    btn.hidden = false;
-    btn.disabled = false;
-    btn.className = "secondary";
-    switch (s.state) {
-      case "unsupported":
-        text.textContent = `v${s.version}`;
-        btn.hidden = true;
-        break;
-      case "checking":
-        text.textContent = "Checking for updates…";
-        btn.hidden = true;
-        break;
-      case "available":
-        text.textContent = `Version ${s.latest} is available`;
-        btn.textContent = "Download update";
-        btn.className = "primary";
-        btn.onclick = () => void window.mcs.downloadUpdate();
-        if (last !== "available") toast(`A new version (${s.latest}) is available — use “Download update” in the top bar`);
-        break;
-      case "downloading":
-        text.textContent = `Downloading ${s.latest ?? "the update"}… ${s.percent ?? 0}%`;
-        btn.hidden = true;
-        break;
-      case "ready":
-        text.textContent = `Version ${s.latest} is ready`;
-        btn.textContent = "Restart and install";
-        btn.className = "primary";
-        btn.onclick = () => void window.mcs.installUpdate();
-        break;
-      case "current":
-        text.textContent = `v${s.version} — up to date`;
-        btn.textContent = "Check again";
-        btn.onclick = () => void window.mcs.checkForUpdates();
-        break;
-      case "error":
-        text.textContent = `v${s.version} — can't check for updates: ${s.error ?? "unknown error"}`;
-        btn.textContent = "Try again";
-        btn.onclick = () => void window.mcs.checkForUpdates();
-        break;
-      default:
-        text.textContent = `v${s.version}`;
-        btn.textContent = "Check for updates";
-        btn.onclick = () => void window.mcs.checkForUpdates();
-    }
+    const v = updateView(s);
+    text.textContent = v.text;
+    text.title = v.detail;
+    btn.hidden = !v.button;
+    btn.textContent = v.button;
+    btn.className = v.primary ? "primary" : "";
+    btn.onclick = () => {
+      if (v.action === "check") {
+        asked = true;
+        void window.mcs.checkForUpdates();
+      } else if (v.action === "download") {
+        asked = true;
+        void window.mcs.downloadUpdate();
+      } else if (v.action === "install") void window.mcs.installUpdate();
+    };
+    if (s.state === "available" && last !== "available") toast(`Version ${s.latest} is available — use “Download update” in the top bar`);
+    if (s.state === "error" && asked) toast(v.detail, "warn");
+    if (s.state === "error" || s.state === "current") asked = false;
     last = s.state;
   };
   window.mcs.onUpdateStatus(show);

@@ -1,5 +1,8 @@
 import { app, ipcMain, type BrowserWindow } from "electron";
 import { autoUpdater } from "electron-updater";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { updateProblem } from "../core/update-text";
 import type { UpdateStatus } from "../shared/api";
 
 /**
@@ -8,7 +11,9 @@ import type { UpdateStatus } from "../shared/api";
  * Only the installed app can update itself: npm start and the portable folder have no update metadata.
  */
 export function registerUpdater(win: () => BrowserWindow | null, opts: { disabled: boolean }) {
-  let status: UpdateStatus = { state: app.isPackaged && !opts.disabled ? "idle" : "unsupported", version: app.getVersion() };
+  // the installer writes this file; the portable folder (npm run package) is packaged too, but has none
+  const installed = app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml"));
+  let status: UpdateStatus = { state: installed && !opts.disabled ? "idle" : "unsupported", version: app.getVersion() };
   const send = (s: Partial<UpdateStatus>) => {
     status = { ...status, ...s };
     win()?.webContents.send("update:status", status);
@@ -23,9 +28,8 @@ export function registerUpdater(win: () => BrowserWindow | null, opts: { disable
   autoUpdater.on("update-downloaded", (i) => send({ state: "ready", latest: i.version }));
   autoUpdater.on("error", (e) => {
     const msg = String(e?.message ?? e);
-    // a private repository or no network both end here; say it plainly instead of a stack trace
-    const why = /404|401|403|Not Found|authentication/i.test(msg) ? "the releases are not reachable (is the repository public?)" : /ENOTFOUND|ECONN|ETIMEDOUT|net::/i.test(msg) ? "no connection" : msg.split("\n")[0]!;
-    send({ state: "error", error: why });
+    console.error("update check failed:", msg);
+    send({ state: "error", error: updateProblem(msg) });
   });
 
   const check = async () => {

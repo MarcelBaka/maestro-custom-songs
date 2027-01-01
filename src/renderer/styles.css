@@ -23,7 +23,7 @@ body { margin: 0; font: 13px/1.4 var(--font); background: var(--bg); color: var(
 body.busy { cursor: progress; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 h1, h2, h3, h4 { font-family: var(--font-head); margin: 0; }
-h1 { font-size: 15px; }
+h1 { font-size: 15px; white-space: nowrap; }
 h2 { font-size: 13px; margin: 18px 0 var(--s2); font-weight: 600; }
 .num { font-variant-numeric: tabular-nums; }
 .mono, code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
@@ -75,11 +75,16 @@ details.menu[open] > summary { border-color: var(--accent); background: var(--se
 .sound-panel button { align-self: flex-start; }
 
 /* ---------------------------------------------------------------- frame */
-header { display: flex; align-items: center; gap: var(--s4); height: 42px; padding: 0 var(--s3); border-bottom: 1px solid var(--line); flex: none; }
+header, .bar, #rail, .stages button { user-select: none; }
+/* one line, whatever the update corner has to say: only its text may shrink */
+header > * { flex: none; }
+header { display: flex; align-items: center; gap: var(--s4); height: 42px; overflow: hidden; padding: 0 var(--s3); border-bottom: 1px solid var(--line); flex: none; }
 header nav { display: flex; align-self: stretch; }
 header nav button { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 0 12px; min-height: 0; }
 header nav button.active { background: none; color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-header .update-box { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+header .update-box { flex: 0 1 auto; min-width: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+#update-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#btn-update { flex: none; }
 header .theme { color: var(--muted); font-size: 12px; }
 header .theme select { width: 142px; }
 main { flex: 1; min-height: 0; display: flex; }

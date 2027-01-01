@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -507,6 +507,17 @@ ipcMain.on("smoke:report", async (_e, report: { ok: boolean }) => {
 
 // ------------------------------------------------------------------ window
 
+/**
+ * The app has its own menus, so Electron's default bar (File, Edit, View, Window) is replaced by a hidden one that
+ * only keeps useful keys: page zoom and full screen. Reload is left out on purpose: it would drop unsaved work.
+ */
+function setMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{
+    label: "View",
+    submenu: [{ role: "zoomIn" }, { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, { role: "zoomOut" }, { role: "resetZoom" }, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as const])],
+  }]));
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -525,6 +536,7 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  win.setMenuBarVisibility(false);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   // The renderer blocks unload while the project has unsaved changes; Electron would then silently refuse to close.
@@ -560,6 +572,7 @@ app.whenReady().then(async () => {
   } catch (e) {
     console.error("recovery failed", e);
   }
+  setMenu();
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());
