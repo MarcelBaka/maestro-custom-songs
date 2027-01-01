@@ -98,6 +98,7 @@ export class Editor {
       if (result) toast(`Conducting: ${result}`);
     };
     this.syncForm();
+    this.applyLoop(); // also puts the loop's buttons into their empty state
     const tab = $("#tab-editor"), position = $("#position"), duration = $("#duration");
     const frame = () => {
       // one frame, one position: the timeline, the strip and the preview always show the same moment
@@ -695,7 +696,10 @@ export class Editor {
     $("#pb-artist").textContent = p.meta.artist;
     $(".song-id").title = `${p.meta.title} — ${p.meta.artist}`;
     $("#pb-dirty").hidden = !this.dirty;
-    $("#btn-audio").classList.toggle("primary", !this.peaks); // the first thing to do in an empty project
+    // an empty project has one thing to do; what needs a song waits for it
+    const song = !!this.peaks;
+    $("#btn-audio").classList.toggle("primary", !song);
+    for (const id of ["play", "stop", "loop-a", "loop-b", "loop", "zoom-in", "zoom-out", "zoom-fit", "automap", "export-top"]) $<HTMLButtonElement>(`#btn-${id}`).disabled = !song;
     $("#diff-tabs").replaceChildren(...p.difficulties.map((d, i) => {
       const b = button("", () => this.setDifficulty(i), i === this.diffIndex ? "active" : "");
       b.append(d.name, el("small", {}, String(d.notes.length)));
@@ -946,7 +950,7 @@ export class Editor {
   /** The number on the Checks button: everything that wants a look, red when something blocks. */
   private renderBadge(): void {
     const n = this.issues.length + this.blocking + this.warnings, b = $("#checks-badge");
-    b.hidden = n === 0;
+    b.hidden = n === 0 || (!this.peaks && !this.notes.length); // an empty project is not a mistake
     b.textContent = n > 99 ? "99+" : String(n);
     b.className = `count-badge${this.issues.length + this.blocking ? " bad" : ""}`;
   }
@@ -1073,7 +1077,7 @@ export class Editor {
     this.selVersion++;
     const e = this.element, n = this.selection.size, line = this.selectedLine(), timing = this.project.timing;
     $("#selection-bar").hidden = !n && !e;
-    $("#context-hint").hidden = !!n || !!e;
+    $("#context-hint").hidden = !!n || !!e || !this.peaks;
     $("#sel-notes").hidden = !n;
     $("#sel-line").hidden = !line;
     $("#sel-circle").hidden = e?.kind !== "circle";

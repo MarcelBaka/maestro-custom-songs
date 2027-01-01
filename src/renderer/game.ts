@@ -114,7 +114,7 @@ export class GameView {
       b.disabled = this.busy || !!why;
       b.title = why && `Not now: ${why}`;
       const note = document.querySelector(`${id}-why`);
-      if (note) note.textContent = why && `${b.textContent}: ${why}.`;
+      if (note) note.textContent = why && `${note.closest(".care") ? "Not now" : b.textContent}: ${why}.`; // below, each button has a note of its own
     }
     const n = d && nextStep(d), next = $<HTMLButtonElement>("#g-next-btn");
     if (!n) return;
