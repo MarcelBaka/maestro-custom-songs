@@ -137,12 +137,21 @@ namespace Maestro.CustomSongs.Json
                         case 't': sb.Append('\t'); break;
                         case 'u':
                             if (_i + 4 > _s.Length) throw Error("bad unicode escape");
-                            sb.Append((char)int.Parse(_s.Substring(_i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-                            _i += 4;
+                            int code = 0;
+                            for (int k = 0; k < 4; k++) code = code * 16 + Hex(_s[_i++]); // int.Parse would let spaces through
+                            sb.Append((char)code);
                             break;
                         default: throw Error("bad escape");
                     }
                 }
+            }
+
+            private int Hex(char c)
+            {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                throw Error("bad unicode escape");
             }
 
             private double ReadNumber()

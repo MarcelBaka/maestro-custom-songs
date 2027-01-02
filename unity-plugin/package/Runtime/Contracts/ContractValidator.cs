@@ -206,53 +206,59 @@ namespace Maestro.CustomSongs.Contracts
             }
             if (!r.Ok) return r;
 
+            // Times are compared as doubles, like in the TypeScript validator: converted to long, a number past
+            // the 64-bit range turns negative and would pass the end-of-song check.
             var b = ToBeatmap(json);
-            var keys = new HashSet<long>();
-            Note prev = null;
+            var keys = new HashSet<(double, int)>();
+            double prevT = -1;
+            var rawNotes = (List<object>)o["notes"];
             for (int i = 0; i < b.Notes.Count; i++)
             {
                 var n = b.Notes[i];
                 var p = $"{prefix}/notes/{i}";
-                if (n.Type == NoteType.Hold && n.DurationMs <= 0) r.Add(ErrorCodes.HoldDuration, p, "hold note requires durationMs > 0");
-                if (n.Type == NoteType.Tap && n.DurationMs != 0) r.Add(ErrorCodes.HoldDuration, p, "tap note must not have durationMs");
-                if (audioDurationMs.HasValue && n.T + n.DurationMs > audioDurationMs.Value)
-                    r.Add(ErrorCodes.NotePastEnd, p, $"note ends at {n.T + n.DurationMs} ms, song ends at {audioDurationMs} ms");
-                if (prev != null && n.T < prev.T) r.Add(ErrorCodes.NotesUnsorted, p, "notes must be sorted by t");
+                double t = Ms(rawNotes[i], "t"), duration = Ms(rawNotes[i], "durationMs");
+                if (n.Type == NoteType.Hold && duration <= 0) r.Add(ErrorCodes.HoldDuration, p, "hold note requires durationMs > 0");
+                if (n.Type == NoteType.Tap && duration != 0) r.Add(ErrorCodes.HoldDuration, p, "tap note must not have durationMs");
+                if (audioDurationMs.HasValue && t + duration > audioDurationMs.Value)
+                    r.Add(ErrorCodes.NotePastEnd, p, $"note ends at {t + duration} ms, song ends at {audioDurationMs} ms");
+                if (t < prevT) r.Add(ErrorCodes.NotesUnsorted, p, "notes must be sorted by t");
                 if (n.Accent != 0 && n.Low) r.Add(ErrorCodes.Schema, p, "a note cannot be both an accent (both hands) and low");
-                long key = n.T * 8 + n.Lane;
-                if (!keys.Add(key)) r.Add(ErrorCodes.NoteDuplicate, p, "duplicate note (t, lane)");
-                prev = n;
+                if (!keys.Add((t, n.Lane))) r.Add(ErrorCodes.NoteDuplicate, p, "duplicate note (t, lane)");
+                prevT = t;
             }
-            long prevSide = -1;
+            double prevSide = -1;
             for (int i = 0; i < b.Sides.Count; i++)
             {
-                var sc = b.Sides[i];
+                var t = Ms(((List<object>)o["sides"])[i], "t");
                 var p = $"{prefix}/sides/{i}";
-                if (sc.T <= prevSide) r.Add(ErrorCodes.NotesUnsorted, p, "side changes must be sorted by t, one per time");
-                if (audioDurationMs.HasValue && sc.T > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"side change at {sc.T} ms, song ends at {audioDurationMs} ms");
-                prevSide = sc.T;
+                if (t <= prevSide) r.Add(ErrorCodes.NotesUnsorted, p, "side changes must be sorted by t, one per time");
+                if (audioDurationMs.HasValue && t > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"side change at {t} ms, song ends at {audioDurationMs} ms");
+                prevSide = t;
             }
-            long prevDyn = -1;
+            double prevDyn = -1;
             for (int i = 0; i < b.Dynamics.Count; i++)
             {
-                var d = b.Dynamics[i];
+                var span = ((List<object>)o["dynamics"])[i];
+                double t = Ms(span, "t"), endT = Ms(span, "endT");
                 var p = $"{prefix}/dynamics/{i}";
-                if (d.EndT < d.T) r.Add(ErrorCodes.HoldDuration, p, "dynamics end before they start");
-                if (d.T < prevDyn) r.Add(ErrorCodes.NotesUnsorted, p, "dynamics must be sorted by t");
-                if (audioDurationMs.HasValue && d.EndT > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"dynamics end at {d.EndT} ms, song ends at {audioDurationMs} ms");
-                prevDyn = d.T;
+                if (endT < t) r.Add(ErrorCodes.HoldDuration, p, "dynamics end before they start");
+                if (t < prevDyn) r.Add(ErrorCodes.NotesUnsorted, p, "dynamics must be sorted by t");
+                if (audioDurationMs.HasValue && endT > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"dynamics end at {endT} ms, song ends at {audioDurationMs} ms");
+                prevDyn = t;
             }
-            long prevCue = -1;
+            double prevCue = -1;
             for (int i = 0; i < b.Cues.Count; i++)
             {
-                var c = b.Cues[i];
+                var t = Ms(((List<object>)o["cues"])[i], "t");
                 var p = $"{prefix}/cues/{i}";
-                if (c.T <= prevCue) r.Add(ErrorCodes.NotesUnsorted, p, "cues must be sorted by t, one per time");
-                if (audioDurationMs.HasValue && c.T > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"cue at {c.T} ms, song ends at {audioDurationMs} ms");
-                prevCue = c.T;
+                if (t <= prevCue) r.Add(ErrorCodes.NotesUnsorted, p, "cues must be sorted by t, one per time");
+                if (audioDurationMs.HasValue && t > audioDurationMs.Value) r.Add(ErrorCodes.NotePastEnd, p, $"cue at {t} ms, song ends at {audioDurationMs} ms");
+                prevCue = t;
             }
             return r;
         }
+
+        private static double Ms(object item, string key) => ((Dictionary<string, object>)item).TryGetValue(key, out var v) ? (double)v : 0;
 
         // ---------------- index.json
 
