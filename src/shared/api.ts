@@ -121,7 +121,10 @@ export interface McsApi {
   modsInstallZip(): Promise<Result<InstallReceipt | null>>;
   /** pickAudio: ask for the audio file the new release needs (null result = cancelled, nothing changed). */
   modsUpdate(id: string, pickAudio: boolean): Promise<Result<InstallReceipt | null>>;
+  /** Asks for a file and adds it; a file other than the mapper's own is measured and confirmed first (SPEC §5.5). */
   modsFillAudio(id: string): Promise<Result<InstallReceipt | null>>;
+  /** The main process asks for the decoded length (ms) of a file; a rejected promise means it is not readable audio. */
+  onMeasureAudio(measure: (bytes: ArrayBuffer) => Promise<number>): void;
   modsRemove(id: string): Promise<Result<true>>;
   /** Cancels the index fetch, download or update in progress (it then fails with E_CANCELLED). */
   modsCancel(): Promise<void>;

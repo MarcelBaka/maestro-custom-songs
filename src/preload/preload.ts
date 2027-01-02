@@ -38,6 +38,12 @@ const api: McsApi = {
   modsInstallZip: call("mods:installZip") as McsApi["modsInstallZip"],
   modsUpdate: call("mods:update") as McsApi["modsUpdate"],
   modsFillAudio: call("mods:fillAudio") as McsApi["modsFillAudio"],
+  onMeasureAudio: (measure) => {
+    ipcRenderer.on("audio:measure", (_e, id: number, audio: Uint8Array) => {
+      const bytes = audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength) as ArrayBuffer;
+      measure(bytes).then((ms) => ms, () => null).then((ms) => ipcRenderer.send("audio:measured", id, ms));
+    });
+  },
   modsRemove: call("mods:remove") as McsApi["modsRemove"],
   modsCancel: call("mods:cancel") as McsApi["modsCancel"],
   onModsProgress: (cb) => { ipcRenderer.on("mods:progress", (_e, p) => cb(p)); },

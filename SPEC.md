@@ -56,7 +56,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 
 - Flat structure: all files at the root, no subfolders **[decision]**.
 - Contents: `song.json`, `*.beatmap.json` files, optionally an audio file (`.ogg`, `.mp3`, `.wav`), optionally a cover (`.png`, `.jpg`).
-- Two export variants: `<id>-<version>.zip` (with audio) and `<id>-<version>-noaudio.zip` (without audio; the user supplies the audio locally, checked against `audio.sha256`).
+- Two export variants: `<id>-<version>.zip` (with audio) and `<id>-<version>-noaudio.zip` (without audio; the user supplies the audio locally, §5.5).
 - Both must pass validation by the same code the manager runs before installing.
 
 ## 4. Editor (Stages 1–2)
@@ -98,7 +98,7 @@ Error codes: `E_SCHEMA`, `E_NOTES_UNSORTED`, `E_NOTE_DUPLICATE`, `E_HOLD_DURATIO
 - Search by title, artist, mapper and tags; case-insensitive and ignoring Polish diacritics.
 - Install from the index (download → **package SHA-256 before extraction** → validation → transaction) and from a local ZIP.
 - Update: semver comparison with the index and installing the newer version in a transaction.
-- Adding audio: for a package without audio the user chooses a file; its SHA-256 must equal `audio.sha256`.
+- Adding audio: for a package without audio the user chooses a file: the exact one (its SHA-256 equals `audio.sha256`) or a different file of the same song (§5.5).
 - Removing a song.
 - Sharing: an `index.json` generator builds the index from exported ZIPs and the address they will be downloaded from (`https://`, or `http://` for localhost only); every ZIP is validated like an install, both variants of a song must agree on version and audio hash, only the newest version is listed, and skipped files are reported **[decision]**.
 - The manager changes only folders it installed itself (§5.3); an update must never leave a song without working audio (§5.4).
@@ -145,10 +145,24 @@ When the package being installed has no audio:
 
 1. **Fresh install** (no folder): the install goes ahead and the song has the status "Needs audio" with the action "Add Audio".
 2. **Replacing a managed folder**: the current audio path is taken from the **previous** `song.json`. If that file's SHA-256 equals the new version's `audio.sha256`, the file is copied into staging under the name from the **new** manifest.
-3. If the hashes differ or the file is missing, and the previous version was playable (valid and with audio), the operation ends with `E_AUDIO_REQUIRED` (details: expected SHA-256 and file name) **before** staging is created; the previous version stays unchanged. The UI shows the action "Choose Audio for Update"; the chosen file is checked against the SHA-256 before the lock (`E_AUDIO_HASH` on mismatch), and cancelling the dialog changes nothing.
+3. If the hashes differ or the file is missing, and the previous version was playable (valid and with audio), the operation ends with `E_AUDIO_REQUIRED` (details: expected SHA-256 and file name) **before** staging is created; the previous version stays unchanged. The UI shows the action "Choose Audio for Update"; the chosen file is checked before the lock by the rules of §5.5, and cancelling the dialog changes nothing.
 4. If the previous version had no audio, updating to another version without audio is allowed (nothing playable is lost).
 
 Before committing, the whole staging content is validated with rules S1–S5; if it replaces a playable song, audio is required. A swap is committed only for a complete package.
+
+### 5.5 A different file of the same song
+
+Maps of copyrighted songs are shared without the music, and nobody but the mapper has the exact file, so a different file of the same song may be used (approved 2027-01-02) **[decision, user]**. When the user adds audio ("Add Audio", "Change Audio" or "Choose Audio for Update"):
+
+1. A file whose SHA-256 equals `audio.sha256` is accepted at once; `song.json` stays as shipped.
+2. Any other file is decoded and accepted only when all of this holds:
+   - its length differs from `audio.durationMs` by at most 2 s (otherwise `E_AUDIO_LENGTH`, with both lengths);
+   - the map ends inside the file: rule S3 against the file's real length (otherwise `E_NOTE_PAST_END`);
+   - the user confirms in a dialog that shows both lengths (otherwise `E_CANCELLED`). The length cannot prove that it is the same recording or that the music starts at the same moment, and the dialog says so.
+3. The file is stored under the package's audio name with its own extension. The **installed** `song.json` gets its name, SHA-256 and real length (`previewStartMs` is dropped when it lies outside the file), so validation, the pak build and the runtime see an ordinary complete song. The receipt keeps the package's `audio` block as `packageAudio`. Package formats do not change.
+4. "Change Audio" is offered for such a song. The new file is compared with `packageAudio`, not with the previous file; the exact file restores the shipped `song.json`.
+5. Update to a package without audio: when its `audio.sha256` equals `packageAudio.sha256`, the user's file is kept without asking again, provided the new map ends inside it; otherwise `E_AUDIO_REQUIRED` (§5.4). A package with audio replaces the user's file.
+6. Measuring and asking happen before the lock (§5.3). If the song changed meanwhile, the answer is dropped (`E_AUDIO_HASH`).
 
 ## 6. Unity reference runtime — test environment (Stage 4)
 

@@ -27,6 +27,12 @@ export function bool(v: unknown, name: string): boolean {
   return v;
 }
 
+/** The length of a decoded audio file in ms. */
+export function audioLength(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new IpcArgError("audio length must be a number of milliseconds");
+  return v;
+}
+
 export function oneOf<T extends string>(v: unknown, name: string, allowed: readonly T[]): T {
   if (typeof v !== "string" || !(allowed as readonly string[]).includes(v)) throw new IpcArgError(`${name} must be one of ${allowed.join(", ")}`);
   return v as T;

@@ -2,6 +2,7 @@ import { addNote } from "../core/editing";
 import { refKey } from "../core/preview-model";
 import { SongClock } from "../core/transport";
 import { makeSineWav } from "../core/wav";
+import { measureAudio } from "./audio-length";
 import type { Editor } from "./editor";
 import { LAYOUT } from "./waveform";
 
@@ -32,12 +33,15 @@ export async function runSmoke(editor: Editor, fixtures: Array<{ name: string; b
         await sleep(400);
         const advanced = editor.engine.positionMs() - before;
         editor.engine.pause();
+        // the Mod Manager measures files without the editor: both must agree on the length of a song
+        const measuredMs = await measureAudio(f.bytes.slice(0));
         report.formats[f.name] = {
           decoded: true,
           durationMs: Math.round(editor.engine.durationMs),
+          measuredMs,
           playedMs: Math.round(advanced),
           contextState: editor.engine.ctx.state,
-          ok: editor.engine.durationMs > 900 && advanced > 150,
+          ok: editor.engine.durationMs > 900 && advanced > 150 && Math.abs(measuredMs - editor.durationMs) <= 1,
         };
       } catch (e) {
         report.formats[f.name] = { decoded: false, error: String(e), ok: false };

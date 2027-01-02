@@ -32,6 +32,8 @@ export type ManagerErrorCode =
   | "E_INSTALL_CONFLICT"
   /** The new release ships without audio and the installed audio does not match it: the user must pick a file. */
   | "E_AUDIO_REQUIRED"
+  /** A different file of the song was picked and its length does not fit the map (SPEC §5.5). */
+  | "E_AUDIO_LENGTH"
   | "E_LOCKED"
   /** The user cancelled a download. */
   | "E_CANCELLED";

@@ -22,6 +22,9 @@ Integration logs: the **Maestro (VR)** tab → **View Logs** (file `%APPDATA%\ma
 | Status | Cause | Fix |
 |---|---|---|
 | needs audio | package without audio, audio not added | Mod Manager → **Add Audio** |
+| "the audio was not added" — the length differs | the file is more than 2 s longer or shorter than the recording the map was made for (a live, extended or radio version) | pick the version of the song the mapper used |
+| "the audio was not added" — the map goes on after the end | the file is cut short | pick a complete recording |
+| "ready · your audio", but the notes are off the beat | your file starts earlier or later than the mapper's, or it is another recording | Mod Manager → **Change Audio** |
 | not supported — "hold is not supported" | hold notes: the game's hold mechanic is unconfirmed | replace holds with taps in the editor |
 | not supported — "simultaneous notes" | more than 3 notes at once (the game uses 1–3 tokens per beat) | spread the notes out |
 | not supported — "outside the audio" | a note past the audio length | fix the map |

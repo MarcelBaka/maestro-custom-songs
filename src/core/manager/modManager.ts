@@ -9,6 +9,7 @@ import { validateIndex, validatePackageFiles } from "../validate";
 import { safeUnzip, unsafeEntryReason } from "../zip";
 import { withSongsLock } from "./lock";
 import { fetchCapped, MAX_INDEX_BYTES, type NetOptions } from "./net";
+import { acceptOtherAudio, audioExtension, withExactAudio, withOwnAudio, type OtherAudio, type OwnAudio } from "./other-audio";
 import { planUpdate, updateVariant, type Ownership } from "./plan";
 
 export const SONG_ID_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/;
@@ -27,6 +28,11 @@ export interface InstallReceipt {
   packageSha256: string;
   hasAudio: boolean;
   installedAt: string;
+  /**
+   * Present when the song uses a different file than the one its map was made with (SPEC §5.5): the `audio` part of
+   * the package's own song.json. The installed song.json describes the user's file instead.
+   */
+  packageAudio?: SongManifest["audio"];
 }
 
 export interface InstalledSong {
@@ -51,6 +57,8 @@ export interface InstalledSong {
 export interface InstallOptions {
   /** Audio file picked by the user when the new release ships without audio (SPEC §5.4). */
   audioPath?: string;
+  /** Lets `audioPath` be a different file of the same song (SPEC §5.5). */
+  other?: OtherAudio;
 }
 
 export interface IndexResult {
@@ -442,11 +450,14 @@ export class ModManager {
     if (expect.expectAudioSha && m.audio.sha256 !== expect.expectAudioSha) throw new CustomSongsError("E_VALIDATION", "audio hash differs from index");
 
     let picked: Uint8Array | undefined;
+    let own: OwnAudio | undefined; // the picked file, when it is not the mapper's own (SPEC §5.5)
     if (opts.audioPath && !v.parsed.hasAudio) {
       picked = new Uint8Array(await readFile(opts.audioPath));
       const got = sha256Hex(picked);
       if (got !== m.audio.sha256) {
-        throw new CustomSongsError("E_AUDIO_HASH", `the chosen audio does not match version ${m.version} (SHA-256 ${got.slice(0, 12)}…, expected ${m.audio.sha256.slice(0, 12)}…)`, [], { expectedSha256: m.audio.sha256 });
+        // asked before the lock: a dialog must never hold it
+        if (opts.other) own = await acceptOtherAudio(files, m, picked, audioExtension(opts.audioPath), opts.other);
+        else throw new CustomSongsError("E_AUDIO_HASH", `the chosen audio does not match version ${m.version} (SHA-256 ${got.slice(0, 12)}…, expected ${m.audio.sha256.slice(0, 12)}…)`, [], { expectedSha256: m.audio.sha256 });
       }
     }
 
@@ -457,17 +468,32 @@ export class ModManager {
       const target = this.songDir(m.id);
 
       // Audio for a package that ships without it (SPEC §5.4).
-      let audio = v.parsed!.hasAudio ? files.get(m.audio.file) : picked;
+      let content = files;
+      if (!v.parsed!.hasAudio && picked) content = own ? withOwnAudio(files, m, own) : withExactAudio(files, m, picked);
+      let hasAudio = v.parsed!.hasAudio || !!picked;
       let previousPlayable = false;
-      if (!audio && state === "managed") {
+      if (!hasAudio && state === "managed") {
         const old = await this.validateInstalledDir(target);
         previousPlayable = old.valid && old.hasAudio;
         if (old.manifest && old.hasAudio) {
           const oldFile = join(target, old.manifest.audio.file); // path from the OLD manifest
           const oldBytes = new Uint8Array(await readFile(oldFile));
-          if (sha256Hex(oldBytes) === m.audio.sha256) audio = oldBytes; // carried over, renamed if needed
+          if (sha256Hex(oldBytes) === m.audio.sha256) {
+            content = withExactAudio(files, m, oldBytes); // carried over, renamed if needed
+            hasAudio = true;
+          } else if ((await this.readReceipt(target))?.packageAudio?.sha256 === m.audio.sha256) {
+            // The map still goes with the recording the user replaced with their own file: keep that file (§5.5).
+            own = { bytes: oldBytes, durationMs: old.manifest.audio.durationMs, ext: audioExtension(oldFile) };
+            try {
+              content = withOwnAudio(files, m, own);
+              hasAudio = true;
+            } catch (e) {
+              if (!(e instanceof CustomSongsError && e.code === "E_NOTE_PAST_END")) throw e;
+              own = undefined; // the new map is longer than the user's file: they have to pick another one
+            }
+          }
         }
-        if (!audio && previousPlayable) {
+        if (!hasAudio && previousPlayable) {
           throw new CustomSongsError(
             "E_AUDIO_REQUIRED",
             `version ${m.version} of ${m.id} ships without audio and needs a different audio file; pick it to update (the installed version is unchanged)`,
@@ -482,12 +508,11 @@ export class ModManager {
       let committing = false;
       try {
         await mkdir(staging, { recursive: true });
-        for (const [name, data] of files) {
+        for (const [name, data] of content) {
           const dest = resolve(staging, name);
           if (relative(staging, dest) !== name) throw new CustomSongsError("E_UNSAFE_PATH", `entry escapes staging: ${name}`);
           await writeFile(dest, data, { flag: "wx" });
         }
-        if (audio && !files.has(m.audio.file)) await writeFile(join(staging, m.audio.file), audio, { flag: "wx" });
 
         const receipt: InstallReceipt = {
           txId,
@@ -495,13 +520,14 @@ export class ModManager {
           version: m.version,
           source,
           packageSha256: sha256Hex(bytes),
-          hasAudio: !!audio,
+          hasAudio,
           installedAt: new Date(this.now()).toISOString(),
+          ...(own ? { packageAudio: m.audio } : {}),
         };
         await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
 
         // Swap only a complete package: whatever replaces a playable song must be playable too.
-        const staged = validatePackageFiles(await this.readDirFiles(staging), sha256Hex, { requireAudio: previousPlayable || !!audio });
+        const staged = validatePackageFiles(await this.readDirFiles(staging), sha256Hex, { requireAudio: previousPlayable || hasAudio });
         if (!staged.ok) throw new CustomSongsError("E_VALIDATION", "staged package is incomplete", staged.issues);
 
         committing = true;
@@ -536,35 +562,51 @@ export class ModManager {
 
   // ------------------------------------------------------------------ fill audio / remove
 
-  async fillAudio(id: string, audioPath: string): Promise<InstallReceipt> {
+  /**
+   * Adds the audio of a song installed without it, or replaces a file the user added earlier in place of the
+   * mapper's own. The exact file is always accepted; another file only through `other` (SPEC §5.5).
+   */
+  async fillAudio(id: string, audioPath: string, other?: OtherAudio): Promise<InstallReceipt> {
     await this.assertManaged(id, false);
     const audio = new Uint8Array(await readFile(audioPath));
+    const sha = sha256Hex(audio);
+    // Measured and confirmed before the lock: a dialog must never hold it.
+    let accepted: { own: OwnAudio; insteadOf: string } | undefined;
+    if (other) {
+      const song = await this.songForAudio(id);
+      if (sha !== song.manifest.audio.sha256) {
+        accepted = { own: await acceptOtherAudio(song.files, song.manifest, audio, audioExtension(audioPath), other), insteadOf: song.manifest.audio.sha256 };
+      }
+    }
     return this.locked(async () => {
       await this.recoverUnlocked();
       await this.assertManaged(id, false);
       const dir = this.songDir(id);
-      const v = await this.validateInstalledDir(dir);
-      if (!v.valid || !v.manifest) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed or invalid`);
-      const sha = sha256Hex(audio);
-      if (sha !== v.manifest.audio.sha256) {
-        throw new CustomSongsError("E_AUDIO_HASH", `this audio file does not match the song (SHA-256 ${sha.slice(0, 12)}…, expected ${v.manifest.audio.sha256.slice(0, 12)}…)`);
+      const { files, manifest } = await this.songForAudio(id);
+      const exact = sha === manifest.audio.sha256;
+      // `insteadOf` differs when the song was updated while the user was being asked: what they confirmed is gone.
+      if (!exact && accepted?.insteadOf !== manifest.audio.sha256) {
+        throw new CustomSongsError("E_AUDIO_HASH", `this audio file does not match the song (SHA-256 ${sha.slice(0, 12)}…, expected ${manifest.audio.sha256.slice(0, 12)}…)`);
       }
+      const content = exact ? withExactAudio(files, manifest, audio) : withOwnAudio(files, manifest, accepted!.own);
+      const complete = validatePackageFiles(content, sha256Hex, { requireAudio: true });
+      if (!complete.ok) throw new CustomSongsError("E_VALIDATION", "the song would be incomplete", complete.issues);
       const txId = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
       const staging = this.dir(".staging", txId);
       let committing = false;
       try {
         await mkdir(staging, { recursive: true });
-        for (const [name, data] of await this.readDirFiles(dir)) await writeFile(join(staging, name), data);
-        await writeFile(join(staging, v.manifest.audio.file), audio);
+        for (const [name, data] of content) await writeFile(join(staging, name), data);
         const old = await this.readReceipt(dir);
         const receipt: InstallReceipt = {
           txId,
           id,
-          version: v.manifest.version,
+          version: manifest.version,
           source: { kind: "audio-fill", file: audioPath },
           packageSha256: old?.packageSha256 ?? "",
           hasAudio: true,
           installedAt: new Date(this.now()).toISOString(),
+          ...(exact ? {} : { packageAudio: manifest.audio }),
         };
         await writeFile(join(staging, RECEIPT), JSON.stringify(receipt, null, 2));
         committing = true;
@@ -574,6 +616,24 @@ export class ModManager {
         if (!committing) await rm(staging, { recursive: true, force: true });
       }
     });
+  }
+
+  /**
+   * An installed song as its package described it, ready to get an audio file: a file the user added in place of
+   * the mapper's own is left out and song.json asks for the mapper's recording again.
+   */
+  private async songForAudio(id: string): Promise<{ files: Map<string, Uint8Array>; manifest: SongManifest }> {
+    const dir = this.songDir(id);
+    const files = existsSync(dir) ? await this.readDirFiles(dir) : new Map<string, Uint8Array>();
+    const v = validatePackageFiles(files, sha256Hex);
+    if (!v.ok || !v.parsed) throw new CustomSongsError("E_NOT_INSTALLED", `${id} is not installed or invalid`);
+    const installed = v.parsed.manifest;
+    const packageAudio = (await this.readReceipt(dir))?.packageAudio;
+    if (!packageAudio) return { files, manifest: installed };
+    const manifest: SongManifest = { ...installed, audio: packageAudio };
+    files.delete(installed.audio.file);
+    files.set("song.json", new TextEncoder().encode(JSON.stringify(manifest, null, 2) + "\n"));
+    return { files, manifest };
   }
 
   async remove(id: string): Promise<void> {
@@ -602,7 +662,23 @@ function isReceipt(r: unknown): r is InstallReceipt {
     typeof o.hasAudio === "boolean" &&
     typeof o.installedAt === "string" &&
     typeof o.packageSha256 === "string" &&
+    (o.packageAudio === undefined || isPackageAudio(o.packageAudio)) &&
     !!src &&
     (src.kind === "index" || src.kind === "zip" || src.kind === "audio-fill")
+  );
+}
+
+/** The receipt's copy of the package's `audio` block: its file name ends up in a path, so it is checked like a ZIP entry. */
+function isPackageAudio(a: unknown): a is SongManifest["audio"] {
+  if (!a || typeof a !== "object") return false;
+  const o = a as Record<string, unknown>;
+  return (
+    typeof o.file === "string" &&
+    /\.(ogg|mp3|wav)$/.test(o.file) &&
+    !unsafeEntryReason(o.file) &&
+    typeof o.sha256 === "string" &&
+    /^[0-9a-f]{64}$/.test(o.sha256) &&
+    typeof o.durationMs === "number" &&
+    o.durationMs > 0
   );
 }
