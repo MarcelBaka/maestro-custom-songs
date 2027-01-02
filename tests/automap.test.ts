@@ -22,6 +22,50 @@ function beats(opts: { bpm: number; offsetMs: number; seconds: number }) {
   return { samples: out, onsets };
 }
 
+/** Repeatable random numbers, 0..1. */
+function random(seed: number) {
+  let s = seed;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Adds a tone of four harmonics that swells for `attack` seconds and then holds or fades (`fade` seconds). */
+function tone(out: Float32Array, r: () => number, o: { at: number; length: number; hz: number; gain: number; attack: number; fade?: number }) {
+  const phases = [r(), r(), r(), r()].map((x) => x * 2 * Math.PI);
+  for (let i = Math.max(0, Math.round(o.at * SR)); i < Math.min(out.length, Math.round((o.at + o.length) * SR)); i++) {
+    const t = i / SR - o.at, swell = t < o.attack ? 0.5 - 0.5 * Math.cos((Math.PI * t) / o.attack) : 1, end = Math.min(1, (o.length - t) / 0.15);
+    let v = 0;
+    for (let h = 1; h <= 4; h++) v += Math.sin(2 * Math.PI * o.hz * h * t + phases[h - 1]!) / (h * h);
+    out[i]! += o.gain * swell * end * (o.fade ? Math.exp(-t / o.fade) : 1) * v;
+  }
+}
+
+/** Soft orchestral music: quiet pads without a pulse first, then chords every two bars, soft notes on the beats and noise. */
+function softMusic(o: { bpm: number; beatsPerBar: number; offsetMs: number; seconds: number; quiet: number; seed: number }) {
+  const out = new Float32Array(SR * o.seconds), r = random(o.seed), beat = 60 / o.bpm, roots = [110, 130.8, 98, 87.3, 146.8, 116.5];
+  for (let t = 0; t < o.quiet; t += 2.1 + r() * 3) tone(out, r, { at: t, length: 5, hz: 2 * roots[Math.floor(r() * 6)]!, gain: 0.012, attack: 1.2 });
+  const first = Math.ceil((o.quiet - o.offsetMs / 1000) / beat);
+  for (let c = 0, t = o.offsetMs / 1000 + first * beat; t < o.seconds - 0.5; c++, t += beat) {
+    const inBar = c % o.beatsPerBar, root = roots[Math.floor(c / (2 * o.beatsPerBar)) % 6]!, late = () => (r() - 0.5) * 0.02;
+    if (c % (2 * o.beatsPerBar) === 0) for (const m of [1, 1.5, 2, 2.5]) tone(out, r, { at: t + late(), length: 2 * o.beatsPerBar * beat + 0.3, hz: root * m, gain: 0.05, attack: 0.18 });
+    tone(out, r, { at: t + late(), length: 1.2, hz: root * [4, 6, 5, 8][inBar]!, gain: inBar ? 0.025 + 0.02 * r() : 0.06, attack: 0.06, fade: 0.5 });
+    if (r() < 0.5) tone(out, r, { at: t + beat / 2 + late(), length: 1, hz: root * [5, 8, 6, 4][Math.floor(r() * 4)]!, gain: 0.03, attack: 0.06, fade: 0.4 });
+  }
+  let low = 0;
+  for (let i = 0; i < out.length; i++) { const w = r() * 2 - 1; low += 0.2 * (w - low); out[i]! += 0.004 * (0.4 * w + low); }
+  return out;
+}
+
+/** Distance of two offsets on the beat grid, in ms. */
+function phaseError(offsetMs: number, expected: number, bpm: number) {
+  const beat = 60000 / bpm;
+  return Math.abs(((((offsetMs - expected) % beat) + beat * 1.5) % beat) - beat / 2);
+}
+
 describe("auto-map", () => {
   it("finds an onset at every beat", () => {
     const { samples, onsets } = beats({ bpm: 120, offsetMs: 250, seconds: 10 });
@@ -91,5 +135,65 @@ describe("auto-map", () => {
 
   it("returns nothing for silence", () => {
     expect(autoMap(analyzeOnsets(new Float32Array(SR * 3), SR), { bpm: 120, offsetMs: 0, snap: 4 }, { density: "hard", durationMs: 3000 })).toEqual([]);
+  });
+});
+
+describe("tempo estimate", () => {
+  const tempoOf = (samples: Float32Array) => estimateTempo(analyzeOnsets(samples, SR));
+  /** Hits on every beat with the given strengths in turn, and softer ones halfway between when `half` is given. */
+  const hits = (o: { bpm: number; offsetMs: number; seconds: number; strengths?: number[]; half?: number }) => {
+    const out = new Float32Array(SR * o.seconds), r = random(5), beat = 60000 / o.bpm, strengths = o.strengths ?? [1];
+    for (let i = 0; i < out.length; i++) out[i] = (r() - 0.5) * 0.01;
+    const hit = (ms: number, hz: number, gain: number) => {
+      const start = Math.round((ms / 1000) * SR);
+      for (let i = 0; i < 0.08 * SR && start + i < out.length; i++) out[start + i]! += 0.6 * gain * Math.min(1, i / (0.004 * SR)) * Math.exp(-i / (0.025 * SR)) * Math.sin((2 * Math.PI * hz * i) / SR);
+    };
+    for (let k = 0, ms = o.offsetMs; ms < o.seconds * 1000 - 100; k++, ms += beat) {
+      hit(ms, 200, strengths[k % strengths.length]!);
+      if (o.half) hit(ms + beat / 2, 6000, o.half);
+    }
+    return out;
+  };
+
+  it.each([70, 77, 84, 90, 96, 103, 110, 120, 128, 140, 150, 160, 174, 180])("finds clear clicks at %s BPM", (bpm) => {
+    const t = tempoOf(hits({ bpm, offsetMs: 137, seconds: 20 }));
+    expect(t).toMatchObject({ bpm, certain: true });
+    expect(phaseError(t.offsetMs, 137, bpm)).toBeLessThan(15);
+  });
+
+  it.each([75, 100, 140])("does not halve %s BPM when every second beat is softer", (bpm) => {
+    expect(tempoOf(hits({ bpm, offsetMs: 60, seconds: 30, strengths: [1, 0.35] }))).toMatchObject({ bpm, certain: true });
+  });
+
+  it.each([76, 88])("does not double %s BPM when soft hits fall between the beats", (bpm) => {
+    expect(tempoOf(hits({ bpm, offsetMs: 60, seconds: 30, half: 0.1 }))).toMatchObject({ bpm, certain: true });
+  });
+
+  it("keeps a tempo that is not a whole number", () => {
+    expect(Math.abs(tempoOf(hits({ bpm: 103.5, offsetMs: 60, seconds: 60 })).bpm - 103.5)).toBeLessThanOrEqual(0.03);
+  });
+
+  // regression: soft orchestral music at 96 BPM in three after a quiet opening was taken for 88 BPM
+  it.each([[96, 3, 598], [84, 3, 598], [76, 4, 300], [120, 4, 98], [132, 2, 144]])("finds %s BPM in %s in soft music with a quiet opening", (bpm, beatsPerBar, offsetMs) => {
+    const t = tempoOf(softMusic({ bpm, beatsPerBar, offsetMs, seconds: 80, quiet: 30, seed: 11 }));
+    expect(t).toMatchObject({ bpm, certain: true });
+    expect(phaseError(t.offsetMs, offsetMs, bpm)).toBeLessThan(45); // the notes swell for 60 ms: their start is not sharp
+  });
+
+  it("is uncertain without a steady pulse", () => {
+    const r = random(3), noise = new Float32Array(SR * 40).map(() => (r() - 0.5) * 0.2);
+    expect(tempoOf(noise).certain).toBe(false);
+    expect(tempoOf(softMusic({ bpm: 96, beatsPerBar: 3, offsetMs: 0, seconds: 40, quiet: 40, seed: 2 })).certain).toBe(false);
+    expect(tempoOf(hits({ bpm: 120, offsetMs: 0, seconds: 3 })).certain).toBe(false); // too short to tell
+    expect(tempoOf(new Float32Array(SR * 3))).toEqual({ bpm: 120, offsetMs: 0, certain: false });
+    expect(tempoOf(new Float32Array(0))).toEqual({ bpm: 120, offsetMs: 0, certain: false });
+  });
+
+  it("gives the average of a tempo that drifts, as uncertain", () => {
+    const out = hits({ bpm: 1, offsetMs: 0, seconds: 100, strengths: [0] }), one = hits({ bpm: 60, offsetMs: 0, seconds: 1 }).subarray(0, Math.round(0.08 * SR));
+    for (let t = 0.2; t < 99; t += (60 / 112) * (1 + 0.01 * Math.sin((2 * Math.PI * t) / 50))) out.set(one, Math.round(t * SR));
+    const t = tempoOf(out);
+    expect(t.certain).toBe(false);
+    expect(Math.abs(t.bpm - 112)).toBeLessThanOrEqual(1.2);
   });
 });

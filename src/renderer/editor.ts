@@ -503,7 +503,9 @@ export class Editor {
       const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
       const analysis = analyzeOnsets(mixToMono(channels), buf.sampleRate);
       const timing = { ...this.project.timing };
-      if (detect) Object.assign(timing, estimateTempo(analysis));
+      const tempo = detect ? estimateTempo(analysis) : undefined;
+      if (tempo) Object.assign(timing, { bpm: tempo.bpm, offsetMs: tempo.offsetMs });
+      const unsure = tempo !== undefined && !tempo.certain;
       const elements = $<HTMLInputElement>("#automap-elements").checked;
       const generated = targets.map((t) => {
         const notes = autoMap(analysis, timing, { density: t.density, durationMs: this.durationMs });
@@ -524,7 +526,7 @@ export class Editor {
       const what = generated.length > 1 ? generated.map((g) => `${g.name} ${g.notes.length}`).join(", ") + " notes" : `${total} notes`;
       const sum = (k: "dynamics" | "cues") => generated.reduce((n, g) => n + (g.extra?.[k].length ?? 0), 0);
       const extras = elements ? `, ${sum("dynamics")} long lines, ${sum("cues")} circles` : "";
-      toast(total ? `Placed ${what}${extras}${detect ? ` at ${timing.bpm} BPM (offset ${timing.offsetMs} ms)` : ""} — listen through and adjust` : "No clear note onsets were found in this audio", total ? "info" : "warn");
+      toast(total ? `Placed ${what}${extras}${detect ? ` at ${unsure ? "about " : ""}${timing.bpm} BPM (offset ${timing.offsetMs} ms)` : ""} — ${unsure ? "the tempo is uncertain, please check it with the metronome" : "listen through and adjust"}` : "No clear note onsets were found in this audio", total && !unsure ? "info" : "warn");
     } catch (e) {
       toast(`Auto-map failed: ${(e as Error).message}`, "error");
     } finally {
