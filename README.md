@@ -8,11 +8,15 @@ A beatmap editor, mod manager and reference runtime for custom songs in Maestro.
 |---|---|---|
 | ![Game preview](docs/media/game-preview.gif) | ![Mod Manager](docs/media/mod-manager.png) | ![Editor in the Pastel theme](docs/media/editor-light-theme.png) |
 
+**How a custom song is made** (5 minutes, from the music file to the game):
+
+[![Video: making Cornfield Chase in the editor, from importing the music to the finished map](https://i.ytimg.com/vi/D1XNE5KHP8k/maxresdefault.jpg)](https://www.youtube.com/watch?v=D1XNE5KHP8k)
+
 **A custom song in the game** (recorded in a headset, 2026-12-23):
 
 [![Video: Soviet Connection, a custom song played in Maestro with orchestra and choir](https://i.ytimg.com/vi/VBl7PBF7yIk/maxresdefault.jpg)](https://www.youtube.com/watch?v=VBl7PBF7yIk)
 
-The song itself is not included in this project. Choosing the performers, such as the choir in the video, needs version 0.4.0 or newer.
+The songs themselves are not included in this project. Choosing the performers, such as the choir in the video, needs version 0.4.0 or newer.
 
 Download the Windows installer from [Releases](https://github.com/MarcelBaka/maestro-custom-songs/releases/latest).
 
