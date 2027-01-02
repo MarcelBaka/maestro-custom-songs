@@ -43,6 +43,7 @@ With the game detected, **Maestro songs…** in the editor opens any of the game
 
 - It changes only songs it installed itself (a valid `.install.json` that matches `song.json` and the folder name). Manually added songs show as "Added manually" and cannot be overwritten, updated or removed from the app (`E_INSTALL_CONFLICT`).
 - Updating to a release without audio carries over the existing file if its SHA-256 matches. Otherwise it asks for "Choose Audio for Update" and leaves the installed version alone.
+- A song shared without its music takes your own file of it (**Add Audio**): the mapper's exact file at once, another file when its length is within 2 s, the map ends inside it and you confirm. Such a song shows "ready · your audio", can be changed with **Change Audio**, and keeps your file when an update goes with the same recording.
 - Writes to `CustomSongs/` happen under a shared lock (`CustomSongs/.lock`); refreshing the list only reads.
 
 | Folder | Contents |

@@ -3,6 +3,7 @@ import type { IndexResult, InstalledSong } from "../core/manager/modManager";
 import { planUpdate } from "../core/manager/plan";
 import type { IndexSong } from "../core/types";
 import type { Result } from "../shared/api";
+import { measureAudio } from "./audio-length";
 import { $, button, el, toast } from "./ui";
 
 const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
@@ -38,6 +39,7 @@ export class ModsView {
       bar.value = received;
       $("#mods-progress-text").textContent = `${mb(received)} of ${mb(total)}`;
     });
+    window.mcs.onMeasureAudio(measureAudio);
     $("#btn-install-zip").onclick = () => this.run(() => window.mcs.modsInstallZip(), "Installed from ZIP");
     $("#mods-search").oninput = () => this.render();
     for (const b of document.querySelectorAll<HTMLButtonElement>("#mods-filter button")) {
@@ -196,9 +198,10 @@ export class ModsView {
     let status: [string, string, string];
     if (!s) status = ["not installed", "muted", ""];
     else if (!s.valid) status = ["damaged", "bad", s.problems.join("\n")];
-    else if (!s.hasAudio) status = ["needs audio", "warn", "This package came without audio: point the app at the song file"];
+    else if (!s.hasAudio) status = ["needs audio", "warn", "This package came without audio: point the app at your own file of the song"];
     else if (plan) status = [`update to ${plan.version}`, "warn", ""];
     else if (s.ownership !== "managed") status = ["added by hand", "muted", `${why}: it can be opened and played, but the app does not change it`];
+    else if (s.receipt?.packageAudio) status = ["ready · your audio", "ok", "You added a different file than the one the map was made with. If the notes are off the beat, pick another one with “Change Audio”."];
     else status = ["ready", "ok", ""];
     if (!s && e) {
       act("Install", () => this.run(() => window.mcs.modsInstall(e.id, "full"), `Installed ${e.title}`), "primary");
@@ -208,6 +211,7 @@ export class ModsView {
       if (plan && (plan.audioRequired || this.audioRequired.has(s.id))) act("Choose Audio for Update", () => this.run(() => window.mcs.modsUpdate(s.id, true), `Updated ${s.title} to ${plan.version}`, "The song was not updated"), "primary");
       else if (plan) act(`Update to ${plan.version}`, () => this.run(() => window.mcs.modsUpdate(s.id, false), `Updated ${s.title}`, "The song was not updated"), "primary");
       if (s.ownership === "managed" && s.valid && !s.hasAudio) act("Add Audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Added audio to ${s.title}`, "The audio was not added"), "primary");
+      if (s.ownership === "managed" && s.valid && s.hasAudio && s.receipt?.packageAudio) act("Change Audio", () => this.run(() => window.mcs.modsFillAudio(s.id), `Changed the audio of ${s.title}`, "The audio was not changed"));
       // Opening only reads the folder, so manually added songs can be opened too.
       if (s.valid && this.onEdit) act("Open in editor", () => this.onEdit!(s.id));
       if (s.ownership === "managed") act("Remove", () => this.run(() => window.mcs.modsRemove(s.id), `Removed ${s.title}`, "The song was not removed"), "danger");

@@ -11,6 +11,7 @@ import { buildIndex } from "../core/index-builder";
 import * as arg from "../core/ipc-args";
 import { ModManager, SONG_ID_RE } from "../core/manager/modManager";
 import type { NetOptions } from "../core/manager/net";
+import { formatLength, type OtherAudio } from "../core/manager/other-audio";
 import { parseProject, serializeProject, PROJECT_EXTENSION, type ProjectFile } from "../core/project";
 import { makeSineWav } from "../core/wav";
 import { safeUnzip } from "../core/zip";
@@ -393,6 +394,52 @@ ipcMain.handle("settings:chooseSongsRoot", () =>
     return next;
   }),
 );
+
+// ---- adding a different file of the same song (SPEC §5.5)
+
+const MEASURE_TIMEOUT_MS = 60_000;
+let measureSeq = 0;
+/** Lengths the renderer was asked for and has not answered yet, by request number. */
+const measuring = new Map<number, (lengthMs: unknown) => void>();
+ipcMain.on("audio:measured", (_e, id: unknown, lengthMs: unknown) => measuring.get(id as number)?.(lengthMs));
+
+/** Audio is decoded in the renderer: the editor measured `durationMs` with the same Web Audio decoder. */
+async function measureAudio(audio: Uint8Array): Promise<number> {
+  const id = ++measureSeq;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const answer = await new Promise<unknown>((resolve, reject) => {
+      measuring.set(id, resolve);
+      timer = setTimeout(() => reject(new Error("reading the audio file took too long")), MEASURE_TIMEOUT_MS);
+      win!.webContents.send("audio:measure", id, audio);
+    });
+    if (answer === null) throw new Error("this file could not be read as music — choose an OGG, MP3 or WAV file");
+    return arg.audioLength(answer);
+  } finally {
+    clearTimeout(timer);
+    measuring.delete(id);
+  }
+}
+
+const otherAudio: OtherAudio = {
+  measure: measureAudio,
+  confirm: async ({ title, durationMs, expectedMs }) => {
+    const answer = await dialog.showMessageBox(win!, {
+      type: "question",
+      buttons: ["Use This File", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      message: `Use this file for “${title}”?`,
+      detail:
+        `It is not the same file the map was made with. Its length fits: ${formatLength(durationMs)}, and the original is ${formatLength(expectedMs)}.\n\n` +
+        "Use it only if it is the same recording. If the music starts earlier or later than in the original, the notes will be off the beat. " +
+        "You can check that with “Open in editor” and pick another file with “Change Audio”.",
+    });
+    return answer.response === 0;
+  },
+};
+
 ipcMain.handle("mods:index", (_e, force: unknown) => guard(() => manager(uiNet()).getIndex({ forceRefresh: force === true })));
 ipcMain.handle("mods:cancel", () => {
   modsAbort?.abort();
@@ -429,15 +476,15 @@ ipcMain.handle("mods:update", (_e, idArg: unknown, pickAudioArg: unknown) =>
     }
     const m = manager(uiNet());
     const { index } = await m.getIndex({ forceRefresh: true });
-    return (await m.update(index, id, { audioPath })) ?? null;
+    return (await m.update(index, id, { audioPath, other: otherAudio })) ?? null;
   }),
 );
 ipcMain.handle("mods:fillAudio", (_e, idArg: unknown) =>
   guard(async () => {
     const id = arg.songId(idArg);
-    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER] });
+    const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [AUDIO_FILTER], title: `Choose the music for ${id}` });
     if (r.canceled || !r.filePaths[0]) return null;
-    return manager().fillAudio(id, r.filePaths[0]);
+    return manager().fillAudio(id, r.filePaths[0], otherAudio);
   }),
 );
 ipcMain.handle("mods:remove", (_e, idArg: unknown) =>
