@@ -4,7 +4,8 @@
  *
  * 1. analyzeOnsets: spectral flux per ~11 ms frame (how much new sound starts), overall and in four
  *    frequency bands (low, low-mid, high-mid, high).
- * 2. estimateTempo: autocorrelation of the flux gives the beat period, the strongest phase gives the offset.
+ * 2. estimateTempo: the tempo on whose beats the attacks of the whole song gather best, and the time of the first
+ *    beat; it also says when the result is uncertain.
  * 3. autoMap: flux peaks become notes snapped to the beat grid, thinned to the chosen density; the band with
  *    the most new energy picks the lane (low → Down, low-mid → Left, high-mid → Right, high → Up).
  *    Longer stretches without clear attacks (soft intros, sustained strings) get a steady pulse, so the
@@ -152,68 +153,166 @@ export function pickPeaks(a: OnsetAnalysis): Peak[] {
   return merged;
 }
 
-/** Beat period from the autocorrelation of the onset strength (70–180 BPM) and the phase that fits best. */
-export function estimateTempo(a: OnsetAnalysis): { bpm: number; offsetMs: number } {
-  const env = a.flux;
-  let mean = 0;
-  for (const v of env) mean += v;
-  mean /= Math.max(1, env.length);
-  const centered = env.map((v) => v - mean);
-  const score = (bpm: number) => {
-    const lag = 60000 / bpm / a.hopMs;
-    let sc = 0;
-    // samples one and two beats later: rewards a steady pulse, not a single repeat
-    for (let i = 0; i + lag * 2 < centered.length; i++) sc += centered[i]! * (interp(centered, i + lag) + 0.5 * interp(centered, i + 2 * lag));
-    return sc;
-  };
-  let rawBest = 120, rawScore = -Infinity;
-  for (let bpm = 70; bpm <= 180; bpm += 0.25) {
-    const sc = score(bpm);
-    if (sc > rawScore) { rawScore = sc; rawBest = bpm; }
-  }
-  // octave errors (half or double tempo) score almost as high, e.g. when every other beat is accented;
-  // a log-Gaussian preference around 120 BPM (a common choice in tempo estimators) decides between them
-  const prior = (bpm: number) => Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.9) ** 2);
-  let bestBpm = rawBest, bestWeighted = rawScore * prior(rawBest);
-  for (const alt of [rawBest / 2, rawBest * 2]) {
-    if (alt < 70 || alt > 180) continue;
-    const w = score(alt) * prior(alt);
-    if (w > bestWeighted) { bestWeighted = w; bestBpm = alt; }
-  }
-  // phase of the rough grid
-  const roughBeat = 60000 / bestBpm;
-  let bestOffset = 0, bestPhase = -Infinity;
-  for (let off = 0; off < roughBeat; off += a.hopMs / 2) {
-    let sum = 0;
-    for (let t = off; (t - a.centerMs) / a.hopMs < env.length; t += roughBeat) sum += interp(env, (t - a.centerMs) / a.hopMs);
-    if (sum > bestPhase) { bestPhase = sum; bestOffset = off; }
-  }
-  // refine: least-squares line through the onsets that sit near the rough grid (beat index → time).
-  // Frame quantization limits the autocorrelation to ~1 BPM; the fit is accurate to a fraction of that.
-  let beatMs = roughBeat, offsetMs = bestOffset;
-  const matched: Array<[number, number]> = [];
-  for (const p of pickPeaks(a)) {
-    const n = Math.round((p.ms - bestOffset) / roughBeat);
-    if (Math.abs(p.ms - (bestOffset + n * roughBeat)) < roughBeat * 0.15) matched.push([n, p.ms]);
-  }
-  if (matched.length >= 8) {
-    const mx = matched.reduce((t, [n]) => t + n, 0) / matched.length, my = matched.reduce((t, [, y]) => t + y, 0) / matched.length;
-    let sxy = 0, sxx = 0;
-    for (const [n, y] of matched) { sxy += (n - mx) * (y - my); sxx += (n - mx) ** 2; }
-    if (sxx > 0) { beatMs = sxy / sxx; offsetMs = my - beatMs * mx; }
-  }
-  let bpm = 60000 / beatMs;
-  bpm = Math.abs(bpm - Math.round(bpm)) <= 0.15 ? Math.round(bpm) : Math.round(bpm * 10) / 10;
-  const finalBeat = 60000 / bpm;
-  offsetMs = ((offsetMs % finalBeat) + finalBeat) % finalBeat;
-  return { bpm, offsetMs: Math.round(offsetMs) };
+export interface TempoEstimate {
+  bpm: number;
+  /** Time of the first beat, 0 to one beat. */
+  offsetMs: number;
+  /** False when another tempo fits almost as well or no steady pulse was found: the user should check it. */
+  certain: boolean;
 }
 
-function interp(arr: Float32Array, x: number): number {
-  if (x < 0) return 0;
-  const i = Math.floor(x), f = x - i;
-  if (i + 1 >= arr.length) return i < arr.length ? arr[i]! : 0;
-  return arr[i]! * (1 - f) + arr[i + 1]! * f;
+const MIN_BPM = 70, MAX_BPM = 180;
+/** Parts of a beat in which the onset strength is averaged. */
+const PHASES = 48;
+
+/** Onset strength for the tempo: audible frames only, with their times. */
+interface Pulse { ms: Float64Array; value: Float64Array }
+
+/** Mean of x within ±r frames. */
+function movingMean(x: ArrayLike<number>, r: number): Float64Array {
+  const n = x.length, sum = new Float64Array(n + 1), out = new Float64Array(n);
+  for (let i = 0; i < n; i++) sum[i + 1] = sum[i]! + x[i]!;
+  for (let i = 0; i < n; i++) {
+    const from = Math.max(0, i - r), to = Math.min(n, i + r + 1);
+    out[i] = (sum[to]! - sum[from]!) / (to - from);
+  }
+  return out;
+}
+
+/**
+ * What the tempo is measured on. Soft attacks barely rise above the constant flux of sustained sound, so each band
+ * keeps only what exceeds its own average around that moment, and counts the same as the other bands (a
+ * noisy band cannot drown the one that carries the pulse). Quiet parts are left out: they add noise, not beats.
+ */
+function pulseOf(a: OnsetAnalysis): Pulse {
+  const group = Math.max(1, Math.round(10 / a.hopMs)), stepMs = group * a.hopMs; // about 10 ms is enough, and faster
+  const n = Math.floor(a.flux.length / group);
+  const level = new Float64Array(n);
+  for (let i = 0; i < n * group; i++) level[Math.floor(i / group)]! += a.level[i]! / group;
+  const loud = movingMean(level, Math.round(1000 / stepMs));
+  const typical = [...loud].sort((x, y) => x - y)[Math.floor(n * 0.6)] ?? 0;
+  const kept: number[] = [];
+  for (let i = 0; i < n; i++) if (loud[i]! >= typical * 0.4) kept.push(i);
+  const value = new Float64Array(kept.length);
+  for (let b = 0; b < 4; b++) {
+    const x = new Float64Array(n);
+    for (let i = 0; i < n * group; i++) x[Math.floor(i / group)]! += a.bands[i * 4 + b]!;
+    const near = movingMean(x, 1), wide = movingMean(x, Math.round(200 / stepMs));
+    const rise = kept.map((i) => Math.max(0, near[i]! - wide[i]!));
+    const rms = Math.sqrt(rise.reduce((t, v) => t + v * v, 0) / Math.max(1, rise.length));
+    if (rms > 0) for (let i = 0; i < rise.length; i++) value[i]! += rise[i]! / rms;
+  }
+  return { ms: Float64Array.from(kept, (i) => (i * group + (group - 1) / 2) * a.hopMs + a.centerMs), value };
+}
+
+/** Lays the sound over one period and averages it there: attacks that come back every period add up, others do not. */
+function fold(p: Pulse, periodMs: number): (phase: number) => number {
+  const sum = new Float64Array(PHASES + 1), count = new Float64Array(PHASES + 1);
+  const perMs = PHASES / periodMs;
+  for (let i = 0; i < p.ms.length; i++) {
+    const x = p.ms[i]! * perMs, whole = Math.floor(x), k = whole % PHASES, f = x - whole, v = p.value[i]!;
+    sum[k]! += v * (1 - f); count[k]! += 1 - f;
+    sum[k + 1]! += v * f; count[k + 1]! += f;
+  }
+  sum[0]! += sum[PHASES]!; count[0]! += count[PHASES]!;
+  let mean = 0;
+  for (let k = 0; k < PHASES; k++) { if (count[k]! > 0) sum[k]! /= count[k]!; mean += sum[k]! / PHASES; }
+  return (k) => (sum[(k + PHASES - 1) % PHASES]! + 2 * sum[k % PHASES]! + sum[(k + 1) % PHASES]!) / 4 - mean;
+}
+
+function strongest(at: (phase: number) => number): number {
+  let peak = 0;
+  for (let k = 1; k < PHASES; k++) if (at(k) > at(peak)) peak = k;
+  return peak;
+}
+
+/** How well a tempo fits: strength on the beats and halfway between them, above the average. */
+interface Comb { bpm: number; on: number; half: number }
+const score = (c: Comb) => c.on + 0.5 * c.half;
+const better = (x: Comb, y: Comb) => (score(y) > score(x) ? y : x);
+
+/** Each part of the song finds its own first beat, so several short parts also follow a tempo that drifts. */
+function comb(parts: Pulse[], bpm: number): Comb {
+  const c: Comb = { bpm, on: 0, half: 0 };
+  for (const p of parts) {
+    const at = fold(p, 60000 / bpm), k = strongest(at);
+    c.on += at(k) / parts.length;
+    c.half += at(k + PHASES / 2) / parts.length;
+  }
+  return c;
+}
+
+/** Strength of the beats after the first one, when the song is counted in bars of `beats`. */
+function weakBeats(p: Pulse, barMs: number, beats: number): number {
+  const at = fold(p, barMs), k = strongest(at);
+  let sum = 0;
+  for (let b = 1; b < beats; b++) sum += at(k + (b * PHASES) / beats);
+  return sum / (beats - 1);
+}
+
+/** Tempos that share beats with another one (half, double, in three, dotted): they always score too. */
+const RELATED = [1 / 3, 1 / 2, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 2, 3];
+/** From this share of the beat's strength on, the half-beats are beats themselves and the tempo is the double one. */
+const EVEN_PULSE = 0.4;
+/** The best tempo must beat every unrelated one by this factor. Noise reaches 1.2, music with a steady beat 1.7 and more. */
+const CERTAIN = 1.6;
+/** Counted in bars of two or three, the beats after the first must reach this share of the beat's strength to be sure. */
+const PRESENT = 0.1;
+/** Length of the parts when the song does not keep one tempo. */
+const PART_MS = 8000;
+
+/** The best tempo over the given parts, and how many times it beats every unrelated one (0: too short to tell). */
+function bestTempo(parts: Pulse[], seconds: number): { best: Comb; lead: number } {
+  // between two steps the grid moves by about a tenth of a beat over a part, so no tempo is passed over
+  const step = Math.max(0.02, Math.min(0.25, 7 / Math.max(1, seconds)));
+  const combs: Comb[] = [];
+  for (let bpm = MIN_BPM; bpm <= MAX_BPM; bpm += step) combs.push(comb(parts, bpm));
+  const top = combs.reduce(better);
+  const peakWidth = 90 / Math.max(1, seconds); // tempos this close to each other are one peak
+  let other = 0;
+  for (const c of combs) if (!RELATED.some((r) => Math.abs(c.bpm - r * top.bpm) <= peakWidth * Math.max(1, r))) other = Math.max(other, score(c));
+  const near = (bpm: number) => {
+    let best = comb(parts, bpm);
+    for (let d = step / 8; d <= step; d += step / 8) best = better(better(best, comb(parts, bpm - d)), comb(parts, bpm + d));
+    return best;
+  };
+  // half or double tempo: both fit, and the strength between the slower beats decides
+  let best = near(top.bpm);
+  const slower = best.bpm / 2 >= MIN_BPM ? near(best.bpm / 2) : best;
+  if (slower.bpm * 2 <= MAX_BPM + 2 * step) best = slower.half >= EVEN_PULSE * slower.on ? near(slower.bpm * 2) : slower;
+  // most recorded music has a whole-number tempo: take it when it fits as well
+  const whole = comb(parts, Math.round(best.bpm));
+  if (score(whole) >= score(best) * 0.93) best = whole;
+  return { best, lead: other > 0 ? score(top) / other : 0 };
+}
+
+/**
+ * One steady tempo for the whole song (70–180 BPM) and the time of its first beat. Every tempo is scored by how
+ * strongly the attacks gather on its beats over the whole song, so attacks that are weak one by one still add up.
+ */
+export function estimateTempo(a: OnsetAnalysis): TempoEstimate {
+  const p = pulseOf(a);
+  if (!p.value.some((v) => v > 0)) return { bpm: 120, offsetMs: 0, certain: false }; // silence
+  const spanMs = p.ms[p.ms.length - 1]! - p.ms[0]!;
+  let { best, lead } = bestTempo([p], spanMs / 1000);
+  const certain = lead >= CERTAIN && [2, 3].every((beats) => weakBeats(p, (beats * 60000) / best.bpm, beats) >= PRESENT * best.on);
+  if (lead < CERTAIN && spanMs > 2 * PART_MS) {
+    // no single tempo fits: perhaps it drifts, as in live playing. Short parts show the tempo around which it does.
+    const count = Math.round(spanMs / PART_MS), size = Math.ceil(p.ms.length / count);
+    const parts: Pulse[] = [];
+    for (let i = 0; i < p.ms.length; i += size) parts.push({ ms: p.ms.subarray(i, i + size), value: p.value.subarray(i, i + size) });
+    best = bestTempo(parts, PART_MS / 1000).best;
+  }
+  const bpm = Math.round(best.bpm * 100) / 100, beatMs = 60000 / bpm;
+  // where in the beat: the strongest phase, then the attacks around it (they are sharper than the phase)
+  const rough = (strongest(fold(p, beatMs)) / PHASES) * beatMs;
+  let shift = 0, weight = 0, count = 0;
+  for (const peak of pickPeaks(a)) {
+    const d = ((((peak.ms - rough) % beatMs) + beatMs * 1.5) % beatMs) - beatMs / 2;
+    if (Math.abs(d) < beatMs * 0.15) { shift += d * peak.strength; weight += peak.strength; count++; }
+  }
+  const offsetMs = Math.round(rough + (count >= 8 ? shift / weight : 0) + beatMs) % Math.round(beatMs);
+  return { bpm, offsetMs, certain };
 }
 
 /** A stretch this long without notes is filled when music plays in it. */
