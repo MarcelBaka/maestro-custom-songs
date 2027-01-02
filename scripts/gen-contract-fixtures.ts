@@ -136,6 +136,21 @@ file(
   ["E_HOLD_DURATION", "E_NOTE_PAST_END", "E_NOTES_UNSORTED"],
   { audioDurationMs: 2000 },
 );
+// numbers past the 64-bit integer range: a validator that stores times as integers must not wrap them to negative
+file(
+  "beatmap-huge-time",
+  "beatmap",
+  { ...clone(beatmap), notes: [{ t: 1e19, lane: 0, type: "tap" }, { t: 500, lane: 1, type: "tap" }] },
+  false,
+  ["E_NOTE_PAST_END", "E_NOTES_UNSORTED"],
+  { audioDurationMs: 2000 },
+);
+file("beatmap-huge-hold", "beatmap", { ...clone(beatmap), notes: [{ t: 2 ** 62, lane: 0, type: "hold", durationMs: 2 ** 62 }] }, false, ["E_NOTE_PAST_END"], {
+  audioDurationMs: 2000,
+});
+file("beatmap-huge-dynamics", "beatmap", { ...clone(beatmap), dynamics: [{ t: 1e19, endT: 1e19, kind: "sustain" }] }, false, ["E_NOTE_PAST_END"], {
+  audioDurationMs: 2000,
+});
 
 // --- optional game elements (accents, low, diagonals, sides, dynamics, cues)
 file(
@@ -198,6 +213,12 @@ pkg(
   ["E_NOTE_PAST_END"],
 );
 pkg("package-invalid-json", { "song.json": song, "normal.beatmap.json": "{ not json" }, false, ["E_SCHEMA"]);
+pkg(
+  "package-bad-unicode-escape",
+  { "song.json": JSON.stringify(song, null, 2).replace("Fixture", "\\u 41 "), "normal.beatmap.json": beatmap },
+  false,
+  ["E_SCHEMA"],
+);
 pkg("package-no-manifest", { "normal.beatmap.json": beatmap }, false, ["E_MISSING_FILE"]);
 
 write(join(root, "cases.json"), { description: "Shared validator cases. codes = set of distinct error codes expected.", cases });

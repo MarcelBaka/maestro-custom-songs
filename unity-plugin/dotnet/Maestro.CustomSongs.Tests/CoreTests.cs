@@ -26,6 +26,9 @@ namespace Maestro.CustomSongs.Tests
         [InlineData("\"a")]
         [InlineData("{} x")]
         [InlineData("NaN")]
+        [InlineData("\"\\u 41 \"")]
+        [InlineData("\"\\u+041\"")]
+        [InlineData("\"\\u00g1\"")]
         public void RejectsInvalid(string s) => Assert.Throws<FormatException>(() => MiniJson.Parse(s));
 
         [Fact]

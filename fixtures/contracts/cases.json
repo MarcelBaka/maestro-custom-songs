@@ -250,6 +250,37 @@
       "audioDurationMs": 2000
     },
     {
+      "name": "beatmap-huge-time",
+      "kind": "beatmap",
+      "path": "files/beatmap-huge-time.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END",
+        "E_NOTES_UNSORTED"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-huge-hold",
+      "kind": "beatmap",
+      "path": "files/beatmap-huge-hold.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
+      "name": "beatmap-huge-dynamics",
+      "kind": "beatmap",
+      "path": "files/beatmap-huge-dynamics.json",
+      "valid": false,
+      "codes": [
+        "E_NOTE_PAST_END"
+      ],
+      "audioDurationMs": 2000
+    },
+    {
       "name": "beatmap-game-elements-valid",
       "kind": "beatmap",
       "path": "files/beatmap-game-elements-valid.json",
@@ -459,6 +490,16 @@
       "name": "package-invalid-json",
       "kind": "package",
       "path": "packages/package-invalid-json",
+      "valid": false,
+      "codes": [
+        "E_SCHEMA"
+      ],
+      "requireAudio": false
+    },
+    {
+      "name": "package-bad-unicode-escape",
+      "kind": "package",
+      "path": "packages/package-bad-unicode-escape",
       "valid": false,
       "codes": [
         "E_SCHEMA"
